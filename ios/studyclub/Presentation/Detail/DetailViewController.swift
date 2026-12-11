@@ -4,7 +4,11 @@ import UIKit
 @MainActor
 final class DetailViewController: UIViewController {
     private let viewModel: DetailViewModel
+    private let isDesignSystemEnabled: Bool
+    private let palette: AppTheme.Palette.Scheme
     private var cancellables = Set<AnyCancellable>()
+    private var descriptionSourceText = ""
+    private var curriculumSourceText = ""
     private let stateView: ContentStateView = {
         let view = ContentStateView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -22,57 +26,38 @@ final class DetailViewController: UIViewController {
         return view
     }()
     private let categoryContainer = UIView()
-    private let categoryLabel: UILabel = {
-        let categoryLabel: UILabel = AppTheme.isStudyDesignSystemEnabled ? UILabel() : InsetLabel()
-        categoryLabel.font = .preferredFont(forTextStyle: .caption1)
-        categoryLabel.textColor = AppTheme.isStudyDesignSystemEnabled
-            ? AppTheme.Palette.secondaryText : AppTheme.Palette.accent
-        if !AppTheme.isStudyDesignSystemEnabled {
-            categoryLabel.backgroundColor = AppTheme.Palette.accent.withAlphaComponent(0.10)
-            categoryLabel.layer.cornerRadius = AppTheme.Radius.control
-            categoryLabel.layer.cornerCurve = .continuous
-            categoryLabel.clipsToBounds = true
-        }
-        categoryLabel.numberOfLines = AppTheme.isStudyDesignSystemEnabled ? 0 : 1
-        categoryLabel.translatesAutoresizingMaskIntoConstraints = false
-        return categoryLabel
-    }()
+    private let categoryLabel: UILabel
 
     private let titleLabel: UILabel = {
         let titleLabel = UILabel()
-        titleLabel.font = .preferredFont(forTextStyle: .title1)
-        titleLabel.textColor = AppTheme.Palette.primaryText
-        titleLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.detailTitle, to: titleLabel)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
         return titleLabel
     }()
 
     private let metadataLabel: UILabel = {
         let metadataLabel = UILabel()
-        metadataLabel.font = .preferredFont(forTextStyle: .subheadline)
-        metadataLabel.textColor = AppTheme.Palette.secondaryText
-        metadataLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.bodySmall, to: metadataLabel)
+        metadataLabel.translatesAutoresizingMaskIntoConstraints = false
         return metadataLabel
     }()
 
     private let scheduleLabel: UILabel = {
         let scheduleLabel = UILabel()
-        scheduleLabel.font = .preferredFont(forTextStyle: .subheadline)
-        scheduleLabel.textColor = AppTheme.Palette.secondaryText
-        scheduleLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.bodySmall, to: scheduleLabel)
+        scheduleLabel.translatesAutoresizingMaskIntoConstraints = false
         return scheduleLabel
     }()
 
     private let descriptionLabel: UILabel = {
         let descriptionLabel = UILabel()
-        descriptionLabel.font = .preferredFont(forTextStyle: .body)
-        descriptionLabel.textColor = AppTheme.Palette.primaryText
-        descriptionLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.body, to: descriptionLabel)
+        descriptionLabel.translatesAutoresizingMaskIntoConstraints = false
         return descriptionLabel
     }()
 
     private let divider: UIView = {
         let divider = UIView()
-        divider.backgroundColor = AppTheme.Palette.border
         divider.translatesAutoresizingMaskIntoConstraints = false
         return divider
     }()
@@ -80,17 +65,15 @@ final class DetailViewController: UIViewController {
     private let curriculumTitleLabel: UILabel = {
         let curriculumTitleLabel = UILabel()
         curriculumTitleLabel.text = "커리큘럼"
-        curriculumTitleLabel.font = .preferredFont(forTextStyle: .headline)
-        curriculumTitleLabel.textColor = AppTheme.Palette.primaryText
-        curriculumTitleLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.sectionTitle, to: curriculumTitleLabel)
+        curriculumTitleLabel.translatesAutoresizingMaskIntoConstraints = false
         return curriculumTitleLabel
     }()
 
     private let curriculumLabel: UILabel = {
         let curriculumLabel = UILabel()
-        curriculumLabel.font = .preferredFont(forTextStyle: .body)
-        curriculumLabel.textColor = AppTheme.Palette.primaryText
-        curriculumLabel.numberOfLines = 0
+        AppTheme.Typography.apply(.body, to: curriculumLabel)
+        curriculumLabel.translatesAutoresizingMaskIntoConstraints = false
         return curriculumLabel
     }()
 
@@ -103,8 +86,15 @@ final class DetailViewController: UIViewController {
         return stack
     }()
 
-    init(viewModel: DetailViewModel) {
+    convenience init(viewModel: DetailViewModel) {
+        self.init(viewModel: viewModel, isDesignSystemEnabled: AppTheme.isStudyDesignSystemEnabled)
+    }
+
+    init(viewModel: DetailViewModel, isDesignSystemEnabled: Bool) {
         self.viewModel = viewModel
+        self.isDesignSystemEnabled = isDesignSystemEnabled
+        self.palette = AppTheme.Palette.scheme(isDesignSystemEnabled: isDesignSystemEnabled)
+        self.categoryLabel = isDesignSystemEnabled ? UILabel() : InsetLabel()
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -117,12 +107,49 @@ final class DetailViewController: UIViewController {
         super.viewDidLoad()
         configureView()
         bindViewModel()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: DetailViewController, _) in
+            self.updateProseLabels()
+        }
     }
 
     private func configureView() {
+        let horizontalInset = isDesignSystemEnabled ? AppTheme.Layout.screenHorizontal : AppTheme.Spacing.large
+        let topInset = isDesignSystemEnabled ? AppTheme.Spacing.large : AppTheme.Spacing.xLarge
+        let bottomInset = isDesignSystemEnabled ? AppTheme.Spacing.xLarge : AppTheme.Spacing.xxLarge
+        let dividerSpacing = isDesignSystemEnabled ? AppTheme.Spacing.regular : AppTheme.Spacing.xLarge
+
         title = "스터디 상세"
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = AppTheme.Palette.canvas
+        view.backgroundColor = palette.canvas
+
+        titleLabel.textColor = palette.primaryText
+        metadataLabel.textColor = palette.secondaryText
+        scheduleLabel.textColor = palette.secondaryText
+        descriptionLabel.textColor = palette.primaryText
+        divider.backgroundColor = palette.border
+        curriculumTitleLabel.textColor = palette.primaryText
+        curriculumLabel.textColor = palette.primaryText
+
+        if isDesignSystemEnabled {
+            AppTheme.Typography.apply(
+                .meta,
+                to: categoryLabel,
+                color: palette.secondaryText,
+                numberOfLines: 0
+            )
+        } else {
+            AppTheme.Typography.apply(
+                .meta,
+                to: categoryLabel,
+                color: palette.accent,
+                numberOfLines: 1
+            )
+            categoryLabel.backgroundColor = palette.accent.withAlphaComponent(0.10)
+            categoryLabel.layer.cornerRadius = AppTheme.Radius.control
+            categoryLabel.layer.cornerCurve = .continuous
+            categoryLabel.clipsToBounds = true
+        }
+        categoryLabel.translatesAutoresizingMaskIntoConstraints = false
 
         view.addSubview(scrollView)
         NSLayoutConstraint.activate([
@@ -150,7 +177,7 @@ final class DetailViewController: UIViewController {
         ])
 
         contentView.addSubview(stackView)
-        if AppTheme.isStudyDesignSystemEnabled {
+        if isDesignSystemEnabled {
             stackView.addArrangedSubview(categoryLabel)
             stackView.setCustomSpacing(AppTheme.Spacing.small, after: categoryLabel)
         } else {
@@ -169,33 +196,37 @@ final class DetailViewController: UIViewController {
         stackView.setCustomSpacing(AppTheme.Spacing.small, after: titleLabel)
 
         stackView.addArrangedSubview(metadataLabel)
-        stackView.setCustomSpacing(AppTheme.Spacing.small, after: metadataLabel)
+        stackView.setCustomSpacing(
+            isDesignSystemEnabled ? AppTheme.Spacing.xSmall : AppTheme.Spacing.small,
+            after: metadataLabel
+        )
 
         stackView.addArrangedSubview(scheduleLabel)
+        stackView.setCustomSpacing(AppTheme.Spacing.regular, after: scheduleLabel)
 
         stackView.addArrangedSubview(descriptionLabel)
-        stackView.setCustomSpacing(AppTheme.Spacing.xLarge, after: descriptionLabel)
+        stackView.setCustomSpacing(dividerSpacing, after: descriptionLabel)
 
         stackView.addArrangedSubview(divider)
-        stackView.setCustomSpacing(AppTheme.Spacing.xLarge, after: divider)
+        stackView.setCustomSpacing(dividerSpacing, after: divider)
         let dividerHeight = divider.heightAnchor.constraint(
             equalToConstant: 1 / max(traitCollection.displayScale, 1)
         )
-        if AppTheme.isStudyDesignSystemEnabled {
+        if isDesignSystemEnabled {
             dividerHeight.priority = .defaultHigh
         }
         dividerHeight.isActive = true
 
         stackView.addArrangedSubview(curriculumTitleLabel)
-        if AppTheme.isStudyDesignSystemEnabled {
+        if isDesignSystemEnabled {
             stackView.setCustomSpacing(AppTheme.Spacing.small, after: curriculumTitleLabel)
         }
         stackView.addArrangedSubview(curriculumLabel)
         NSLayoutConstraint.activate([
-            stackView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: AppTheme.Spacing.xLarge),
-            stackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: AppTheme.Spacing.large),
-            stackView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -AppTheme.Spacing.large),
-            stackView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -AppTheme.Spacing.xxLarge)
+            stackView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: topInset),
+            stackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: horizontalInset),
+            stackView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -horizontalInset),
+            stackView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -bottomInset)
         ])
     }
 
@@ -221,33 +252,48 @@ final class DetailViewController: UIViewController {
 
     private func updateViews() {
         categoryLabel.text = viewModel.category
-        categoryLabel.isHidden = AppTheme.isStudyDesignSystemEnabled && viewModel.category.isEmpty
+        categoryLabel.isHidden = isDesignSystemEnabled && viewModel.category.isEmpty
         titleLabel.text = viewModel.title
         metadataLabel.text = [viewModel.metadataText, viewModel.recruitStatusText]
             .filter { !$0.isEmpty }
             .joined(separator: "  ·  ")
         scheduleLabel.text = viewModel.scheduleText
         scheduleLabel.isHidden = viewModel.scheduleText.isEmpty
-        descriptionLabel.text = viewModel.descriptionText
-        descriptionLabel.isHidden = viewModel.descriptionText.isEmpty
-        divider.isHidden = AppTheme.isStudyDesignSystemEnabled && viewModel.curriculum.isEmpty
+
+        descriptionSourceText = viewModel.descriptionText
+        descriptionLabel.isHidden = descriptionSourceText.isEmpty
+
+        divider.isHidden = isDesignSystemEnabled && viewModel.curriculum.isEmpty
         curriculumTitleLabel.isHidden = viewModel.curriculum.isEmpty
-        curriculumLabel.text = viewModel.curriculum
-        curriculumLabel.isHidden = viewModel.curriculum.isEmpty
+        curriculumSourceText = viewModel.curriculum
+        curriculumLabel.isHidden = curriculumSourceText.isEmpty
 
-        guard AppTheme.isStudyDesignSystemEnabled else { return }
+        updateProseLabels()
 
-        let curriculumFollowsMetadata = viewModel.scheduleText.isEmpty
-            && viewModel.descriptionText.isEmpty && !viewModel.curriculum.isEmpty
+        guard isDesignSystemEnabled else { return }
+
         stackView.setCustomSpacing(
-            curriculumFollowsMetadata ? AppTheme.Spacing.xLarge
-                : (viewModel.scheduleText.isEmpty ? AppTheme.Spacing.regular : AppTheme.Spacing.small),
+            viewModel.scheduleText.isEmpty ? AppTheme.Spacing.regular : AppTheme.Spacing.xSmall,
             after: metadataLabel
         )
-        stackView.setCustomSpacing(
-            viewModel.descriptionText.isEmpty && !viewModel.curriculum.isEmpty
-                ? AppTheme.Spacing.xLarge : AppTheme.Spacing.regular,
-            after: scheduleLabel
-        )
+    }
+
+    private func updateProseLabels() {
+        descriptionLabel.attributedText = descriptionSourceText.isEmpty
+            ? nil
+            : AppTheme.Typography.attributedProse(
+                descriptionSourceText,
+                role: .body,
+                color: palette.primaryText,
+                compatibleWith: traitCollection
+            )
+        curriculumLabel.attributedText = curriculumSourceText.isEmpty
+            ? nil
+            : AppTheme.Typography.attributedProse(
+                curriculumSourceText,
+                role: .body,
+                color: palette.primaryText,
+                compatibleWith: traitCollection
+            )
     }
 }
