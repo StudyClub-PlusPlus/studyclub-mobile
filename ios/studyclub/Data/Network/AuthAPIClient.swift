@@ -2,12 +2,29 @@ import Alamofire
 import Foundation
 
 final class AuthAPIClient: AuthRemoteAPI {
+    private let session: Session
+
+    init(session: Session = .default) {
+        self.session = session
+    }
+
     func socialLogin(_ authorization: SocialAuthorization) async throws -> AuthSessionDTO {
         try await send(AuthRouter.socialLogin(authorization), as: AuthSessionDTO.self)
     }
 
     func refresh(refreshToken: String) async throws -> String {
         try await send(AuthRouter.refresh(refreshToken: refreshToken), as: AccessTokenDTO.self).accessToken
+    }
+
+    func logout(refreshToken: String) async throws {
+        do {
+            _ = try await session.request(AuthRouter.logout(refreshToken: refreshToken))
+                .validate(statusCode: [204])
+                .serializingData(emptyResponseCodes: [204])
+                .value
+        } catch {
+            throw Self.classify(error)
+        }
     }
 
     func fetchAccount(accessToken: String) async throws -> AccountDTO {
@@ -23,7 +40,7 @@ final class AuthAPIClient: AuthRemoteAPI {
 
     private func send<T: Decodable & Sendable>(_ router: AuthRouter, as type: T.Type) async throws -> T {
         do {
-            return try await AF.request(router).validate().serializingDecodable(type).value
+            return try await session.request(router).validate().serializingDecodable(type).value
         } catch {
             throw Self.classify(error)
         }

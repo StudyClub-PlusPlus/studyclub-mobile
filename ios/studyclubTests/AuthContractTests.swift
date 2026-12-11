@@ -52,6 +52,92 @@ final class AuthContractTests: XCTestCase {
         XCTAssertEqual(onboarding.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
     }
 
+    func testLogoutRouteBuildsUnauthenticatedPostRequestWithShortTimeout() throws {
+        let request = try AuthRouter.logout(refreshToken: "refresh-token").asURLRequest()
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+
+        XCTAssertEqual(request.url?.absoluteString, "\(APIHost.root.absoluteString)/auth/logout")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.timeoutInterval, 5)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(body, ["refreshToken": "refresh-token"])
+    }
+
+    func testLogoutClientHandles204NoContentEmptyBodyAndClassifiesFailures() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LogoutStubURLProtocol.self]
+        let session = Session(configuration: configuration)
+        let client = AuthAPIClient(session: session)
+        addTeardownBlock { LogoutStubURLProtocol.reset() }
+
+        let capturedRequest = Locked<URLRequest?>(nil)
+        let capturedBody = Locked<Data?>(nil)
+        LogoutStubURLProtocol.setHandler { request, body in
+            capturedRequest.mutate { $0 = request }
+            capturedBody.mutate { $0 = body }
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 204,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+
+        try await client.logout(refreshToken: "refresh-token")
+
+        let request = try XCTUnwrap(capturedRequest.read { $0 })
+        let bodyData = try XCTUnwrap(capturedBody.read { $0 })
+        let body = try JSONSerialization.jsonObject(with: bodyData) as? [String: String]
+        XCTAssertEqual(request.url?.absoluteString, "\(APIHost.root.absoluteString)/auth/logout")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.timeoutInterval, 5)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(body, ["refreshToken": "refresh-token"])
+
+        LogoutStubURLProtocol.setHandler { request, _ in
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+        do {
+            try await client.logout(refreshToken: "refresh-token")
+            XCTFail("Expected non-204 status to fail validation")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .server)
+        }
+
+        LogoutStubURLProtocol.setHandler { request, _ in
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 500,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+        do {
+            try await client.logout(refreshToken: "refresh-token")
+            XCTFail("Expected server error")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .server)
+        }
+
+        LogoutStubURLProtocol.setHandler { _, _ in .failure(URLError(.timedOut)) }
+        do {
+            try await client.logout(refreshToken: "refresh-token")
+            XCTFail("Expected connection error")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .connection)
+        }
+    }
+
     func testAccountShapesDecodeAndMapOnlyAConfirmedNickname() throws {
         let login = try JSONDecoder().decode(
             AuthSessionDTO.self,
@@ -237,4 +323,58 @@ final class AuthContractTests: XCTestCase {
         XCTAssertNil(try persistence.read(account: "pending-session"))
     }
 
+}
+
+private final class LogoutStubURLProtocol: URLProtocol, @unchecked Sendable {
+    typealias Handler = @Sendable (URLRequest, Data?) throws -> Result<(HTTPURLResponse, Data), Error>
+    private static let handler = Locked<Handler?>(nil)
+
+    static func setHandler(_ handler: @escaping Handler) {
+        self.handler.mutate { $0 = handler }
+    }
+
+    static func reset() {
+        handler.mutate { $0 = nil }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler.read({ $0 }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        do {
+            let body = request.httpBody ?? Self.readBodyStream(request.httpBodyStream)
+            switch try handler(request, body) {
+            case let .success((response, data)):
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                if !data.isEmpty {
+                    client?.urlProtocol(self, didLoad: data)
+                }
+                client?.urlProtocolDidFinishLoading(self)
+            case let .failure(error):
+                client?.urlProtocol(self, didFailWithError: error)
+            }
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+
+    private static func readBodyStream(_ stream: InputStream?) -> Data? {
+        guard let stream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
 }

@@ -4,13 +4,14 @@ import Foundation
 enum AuthRouter: URLRequestConvertible {
     case socialLogin(SocialAuthorization)
     case refresh(refreshToken: String)
+    case logout(refreshToken: String)
     case me(accessToken: String)
     case onboarding(accessToken: String, body: OnboardingRequestDTO)
 
     private var method: HTTPMethod {
         switch self {
         case .me: .get
-        case .socialLogin, .refresh, .onboarding: .post
+        case .socialLogin, .refresh, .logout, .onboarding: .post
         }
     }
 
@@ -23,6 +24,8 @@ enum AuthRouter: URLRequestConvertible {
             Self.rootURL.appending(path: "auth").appending(path: "social-login")
         case .refresh:
             Self.rootURL.appending(path: "auth").appending(path: "refresh")
+        case .logout:
+            Self.rootURL.appending(path: "auth").appending(path: "logout")
         case .me:
             Self.rootURL.appending(path: "api").appending(path: "me")
         case .onboarding:
@@ -51,7 +54,11 @@ enum AuthRouter: URLRequestConvertible {
                 into: request
             )
         case let .refresh(refreshToken):
-            return try JSONParameterEncoder.default.encode(RefreshBody(refreshToken: refreshToken), into: request)
+            return try JSONParameterEncoder.default.encode(RefreshTokenBody(refreshToken: refreshToken), into: request)
+        case let .logout(refreshToken):
+            // Keep revocation short-lived so offline/slow networks do not stall UI logout.
+            request.timeoutInterval = 5
+            return try JSONParameterEncoder.default.encode(RefreshTokenBody(refreshToken: refreshToken), into: request)
         case let .me(accessToken):
             request.headers.add(.authorization(bearerToken: accessToken))
             return request
@@ -69,5 +76,5 @@ enum AuthRouter: URLRequestConvertible {
         let name: String?
     }
 
-    private struct RefreshBody: Encodable { let refreshToken: String }
+    private struct RefreshTokenBody: Encodable { let refreshToken: String }
 }

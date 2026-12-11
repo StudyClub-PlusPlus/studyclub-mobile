@@ -463,6 +463,94 @@ final class DefaultAuthRepositoryTests: XCTestCase {
         await expect(.noPendingSignup) { try await harness.repository.completeSignup(AuthFixtures.registration()) }
     }
 
+    func testLogoutRevokesStoredRefreshTokenAfterDeletingCredentials() async throws {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let received = Locked<[String]>([])
+        let storedAtLogout = Locked<AuthTokens?>(AuthFixtures.storedTokens)
+        harness.api.onLogout = { token in
+            received.mutate { $0.append(token) }
+            let current = try? harness.store.load()
+            storedAtLogout.mutate { $0 = current }
+        }
+
+        try await harness.repository.logout()
+
+        XCTAssertNil(harness.store.tokens)
+        XCTAssertNil(storedAtLogout.read { $0 })
+        XCTAssertEqual(received.read { $0 }, [AuthFixtures.storedTokens.refreshToken])
+        XCTAssertEqual(harness.api.count(of: "logout"), 1)
+    }
+
+    func testLogoutSucceedsWhenServerLogoutFailsOfflineOrWithServerError() async throws {
+        for failure in [AuthRemoteError.connection, .server, .unauthorized] {
+            let harness = Harness(stored: AuthFixtures.storedTokens)
+            harness.api.onLogout = { _ in throw failure }
+
+            try await harness.repository.logout()
+
+            XCTAssertNil(harness.store.tokens)
+            XCTAssertEqual(harness.api.count(of: "logout"), 1)
+        }
+    }
+
+    func testLogoutFailureDoesNotRevokeRefreshTokenOrClearSession() async throws {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        harness.store.failDelete(with: .failure(status: -1))
+
+        await expect(.logoutFailed) { try await harness.repository.logout() }
+        XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
+        XCTAssertEqual(harness.store.deleteCount, 1)
+        XCTAssertEqual(harness.api.count(of: "logout"), 0)
+
+        harness.store.failDelete(with: nil)
+        let received = Locked<[String]>([])
+        harness.api.onLogout = { token in received.mutate { $0.append(token) } }
+        try await harness.repository.logout()
+        XCTAssertNil(harness.store.tokens)
+        XCTAssertEqual(harness.store.deleteCount, 2)
+        XCTAssertEqual(received.read { $0 }, [AuthFixtures.storedTokens.refreshToken])
+    }
+
+    func testLogoutWithKeychainReadFailureDeletesLocallyWithoutSubstitutingPendingToken() async throws {
+        for readError in [CredentialStoreError.corrupted, .failure(status: -25308)] {
+            let harness = Harness(stored: AuthFixtures.storedTokens)
+            try await signedInAwaitingSignup(harness)
+            harness.store.failLoad(with: readError)
+
+            try await harness.repository.logout()
+
+            XCTAssertNil(harness.store.tokens)
+            XCTAssertEqual(harness.store.deleteCount, 1)
+            XCTAssertEqual(harness.api.count(of: "logout"), 0)
+            await expect(.noPendingSignup) { try await harness.repository.completeSignup(AuthFixtures.registration()) }
+        }
+    }
+
+    func testLogoutWithoutCredentialsDoesNotCallServerLogout() async throws {
+        let harness = Harness(stored: nil)
+        try await harness.repository.logout()
+        XCTAssertEqual(harness.api.count(of: "logout"), 0)
+    }
+
+    func testLogoutWithBlankStoredRefreshTokenDeletesWithoutServerCall() async throws {
+        let harness = Harness(stored: AuthTokens(accessToken: "stored-access", refreshToken: "   "))
+        try await harness.repository.logout()
+        XCTAssertNil(harness.store.tokens)
+        XCTAssertEqual(harness.api.count(of: "logout"), 0)
+    }
+
+    func testLogoutWithPendingSignupRevokesPendingRefreshToken() async throws {
+        let harness = Harness()
+        try await signedInAwaitingSignup(harness)
+        let received = Locked<[String]>([])
+        harness.api.onLogout = { token in received.mutate { $0.append(token) } }
+
+        try await harness.repository.logout()
+
+        XCTAssertEqual(received.read { $0 }, [AuthFixtures.sessionTokens.refreshToken])
+        await expect(.noPendingSignup) { try await harness.repository.completeSignup(AuthFixtures.registration()) }
+    }
+
     // MARK: - Cancellation and late results
 
     func testCancelledSignInDoesNotStoreLateResult() async {
