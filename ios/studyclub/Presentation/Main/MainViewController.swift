@@ -231,7 +231,7 @@ final class MainViewController: UIViewController {
     private static func makeLayout(isListAPIEnabled: Bool = true) -> UICollectionViewLayout {
         let itemSize = NSCollectionLayoutSize(
             widthDimension: .fractionalWidth(1),
-            heightDimension: .estimated(176)
+            heightDimension: .estimated(156)
         )
         let item = NSCollectionLayoutItem(layoutSize: itemSize)
         let group = NSCollectionLayoutGroup.vertical(layoutSize: itemSize, subitems: [item])
@@ -245,10 +245,10 @@ final class MainViewController: UIViewController {
         ] : []
         section.interGroupSpacing = AppTheme.Spacing.medium
         section.contentInsets = NSDirectionalEdgeInsets(
-            top: AppTheme.Spacing.regular,
-            leading: AppTheme.Spacing.regular,
+            top: AppTheme.Spacing.medium,
+            leading: AppTheme.Layout.screenHorizontal,
             bottom: AppTheme.Spacing.xLarge,
-            trailing: AppTheme.Spacing.regular
+            trailing: AppTheme.Layout.screenHorizontal
         )
         return UICollectionViewCompositionalLayout(section: section)
     }

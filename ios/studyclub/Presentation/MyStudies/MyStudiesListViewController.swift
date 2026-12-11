@@ -12,11 +12,16 @@ final class MyStudiesListViewController: UIViewController {
     private var dataSource: UICollectionViewDiffableDataSource<Section, Study.ID>!
 
     private let collectionView: UICollectionView = {
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(176))
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(156))
         let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = AppTheme.Spacing.medium
-        section.contentInsets = .init(top: 16, leading: 16, bottom: 24, trailing: 16)
+        section.contentInsets = .init(
+            top: AppTheme.Spacing.medium,
+            leading: AppTheme.Layout.screenHorizontal,
+            bottom: AppTheme.Spacing.xLarge,
+            trailing: AppTheme.Layout.screenHorizontal
+        )
         let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
         view.backgroundColor = .clear
         view.alwaysBounceVertical = true
@@ -48,25 +53,40 @@ final class MyStudiesListViewController: UIViewController {
     }()
     private let stateTitle: UILabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .headline)
-        view.textColor = AppTheme.Palette.primaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.sectionTitle, to: view, color: AppTheme.Palette.primaryText)
         view.textAlignment = .center
         return view
     }()
     private let stateMessage: UILabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .subheadline)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.bodySmall, to: view, color: AppTheme.Palette.secondaryText)
         view.textAlignment = .center
         return view
     }()
     private let loginButton: UIButton = {
         let view = UIButton(type: .system)
-        view.configuration = .filled()
-        view.setTitle("로그인하기", for: .normal)
-        view.tintColor = AppTheme.Palette.accent
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = "로그인하기"
+        configuration.baseBackgroundColor = AppTheme.Palette.accent
+        configuration.baseForegroundColor = AppTheme.Palette.onAccent
+        configuration.background.cornerRadius = AppTheme.Radius.button
+        configuration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.medium,
+            leading: AppTheme.Spacing.large,
+            bottom: AppTheme.Spacing.medium,
+            trailing: AppTheme.Spacing.large
+        )
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak view] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.buttonLabel, compatibleWith: view?.traitCollection)
+            return outgoing
+        }
+        view.configuration = configuration
+        view.titleLabel?.adjustsFontForContentSizeCategory = true
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+            button.setNeedsUpdateConfiguration()
+            button.invalidateIntrinsicContentSize()
+        }
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -112,18 +132,20 @@ final class MyStudiesListViewController: UIViewController {
         NSLayoutConstraint.activate([
             stateStack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
             stateStack.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
-            stateStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
-            stateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
-            stateStack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            stateStack.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
+            stateStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: AppTheme.Spacing.large),
+            stateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -AppTheme.Spacing.large),
+            stateStack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: AppTheme.Spacing.regular),
+            stateStack.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.regular)
         ])
         stateStack.addArrangedSubview(activity)
         stateStack.addArrangedSubview(stateImage)
+        stateStack.setCustomSpacing(AppTheme.Spacing.regular, after: stateImage)
         NSLayoutConstraint.activate([stateImage.widthAnchor.constraint(equalToConstant: 44), stateImage.heightAnchor.constraint(equalToConstant: 44)])
         stateStack.addArrangedSubview(stateTitle)
         stateStack.addArrangedSubview(stateMessage)
+        stateStack.setCustomSpacing(AppTheme.Spacing.regular, after: stateMessage)
         stateStack.addArrangedSubview(loginButton)
-        loginButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        loginButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.controlHeight).isActive = true
         loginButton.addTarget(self, action: #selector(login), for: .touchUpInside)
     }
 

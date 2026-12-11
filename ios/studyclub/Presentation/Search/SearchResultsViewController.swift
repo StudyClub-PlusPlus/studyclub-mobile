@@ -65,18 +65,18 @@ final class SearchResultsViewController: UIViewController {
         filterStack.addArrangedSubview(categoryButton)
         NSLayoutConstraint.activate([
             filterStack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: AppTheme.Spacing.small),
-            filterStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: AppTheme.Spacing.regular),
-            filterStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -AppTheme.Spacing.regular),
-            filterStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+            filterStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: AppTheme.Layout.screenHorizontal),
+            filterStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -AppTheme.Layout.screenHorizontal),
+            filterStack.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.compactControlHeight)
         ])
 
         view.addSubview(pageButton)
         pageButton.addTarget(self, action: #selector(didTapPageButton), for: .touchUpInside)
         NSLayoutConstraint.activate([
             pageButton.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-            pageButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: AppTheme.Spacing.regular),
-            pageButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -AppTheme.Spacing.regular),
-            pageButton.heightAnchor.constraint(equalToConstant: 44)
+            pageButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: AppTheme.Layout.screenHorizontal),
+            pageButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -AppTheme.Layout.screenHorizontal),
+            pageButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.compactControlHeight)
         ])
 
         view.addSubview(collectionView)
@@ -95,6 +95,13 @@ final class SearchResultsViewController: UIViewController {
             stateView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stateView.bottomAnchor.constraint(equalTo: collectionView.bottomAnchor)
         ])
+
+        for button in [phaseButton, categoryButton, pageButton] {
+            button.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+                button.setNeedsUpdateConfiguration()
+                button.invalidateIntrinsicContentSize()
+            }
+        }
     }
 
     private func configureDataSource() {
@@ -132,7 +139,19 @@ final class SearchResultsViewController: UIViewController {
         case .failure: pageConfiguration.title = "다음 결과 다시 시도"
         case .stalled: pageConfiguration.title = "처음부터 다시 검색"
         }
+        pageConfiguration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.small,
+            leading: AppTheme.Layout.screenHorizontal,
+            bottom: AppTheme.Spacing.small,
+            trailing: AppTheme.Layout.screenHorizontal
+        )
+        pageConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak pageButton] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.bodySmall, compatibleWith: pageButton?.traitCollection)
+            return outgoing
+        }
         pageButton.configuration = pageConfiguration
+        pageButton.titleLabel?.adjustsFontForContentSizeCategory = true
         pageButton.isHidden = !viewModel.canLoadMore && state != .failure
         pageButton.isEnabled = viewModel.pageState != .loading
 
@@ -159,7 +178,21 @@ final class SearchResultsViewController: UIViewController {
         phaseConfiguration.image = UIImage(systemName: "chevron.down")
         phaseConfiguration.imagePlacement = .trailing
         phaseConfiguration.imagePadding = AppTheme.Spacing.small
+        phaseConfiguration.background.cornerRadius = AppTheme.Radius.control
+        phaseConfiguration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.small,
+            leading: AppTheme.Spacing.medium,
+            bottom: AppTheme.Spacing.small,
+            trailing: AppTheme.Spacing.medium
+        )
+        phaseConfiguration.titleLineBreakMode = .byWordWrapping
+        phaseConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak phaseButton] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.helper, compatibleWith: phaseButton?.traitCollection)
+            return outgoing
+        }
         phaseButton.configuration = phaseConfiguration
+        phaseButton.titleLabel?.adjustsFontForContentSizeCategory = true
         phaseButton.showsMenuAsPrimaryAction = true
 
         let categories: [(StudyCategory?, String)] = [(nil, "전체")] + StudyCategory.allCases.map { ($0, $0.displayText) }
@@ -170,7 +203,13 @@ final class SearchResultsViewController: UIViewController {
         })
         var categoryConfiguration = phaseConfiguration
         categoryConfiguration.title = "분야 · \(viewModel.query.category?.displayText ?? "전체")"
+        categoryConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak categoryButton] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.helper, compatibleWith: categoryButton?.traitCollection)
+            return outgoing
+        }
         categoryButton.configuration = categoryConfiguration
+        categoryButton.titleLabel?.adjustsFontForContentSizeCategory = true
         categoryButton.showsMenuAsPrimaryAction = true
     }
 
@@ -183,13 +222,17 @@ final class SearchResultsViewController: UIViewController {
     }
 
     private static func makeLayout() -> UICollectionViewLayout {
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(176))
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(156))
         let item = NSCollectionLayoutItem(layoutSize: size)
         let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [item])
         let section = NSCollectionLayoutSection(group: group)
         section.interGroupSpacing = AppTheme.Spacing.medium
-        section.contentInsets = NSDirectionalEdgeInsets(top: AppTheme.Spacing.small, leading: AppTheme.Spacing.regular,
-                                                       bottom: AppTheme.Spacing.regular, trailing: AppTheme.Spacing.regular)
+        section.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.small,
+            leading: AppTheme.Layout.screenHorizontal,
+            bottom: AppTheme.Spacing.regular,
+            trailing: AppTheme.Layout.screenHorizontal
+        )
         return UICollectionViewCompositionalLayout(section: section)
     }
 }

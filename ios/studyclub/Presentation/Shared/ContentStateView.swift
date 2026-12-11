@@ -27,18 +27,14 @@ final class ContentStateView: UIView {
     }()
     private let titleLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .headline)
-        view.textColor = AppTheme.Palette.primaryText
+        AppTheme.Typography.apply(.sectionTitle, to: view, color: AppTheme.Palette.primaryText)
         view.textAlignment = .center
-        view.numberOfLines = 0
         return view
     }()
     private let messageLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .subheadline)
-        view.textColor = AppTheme.Palette.secondaryText
+        AppTheme.Typography.apply(.bodySmall, to: view, color: AppTheme.Palette.secondaryText)
         view.textAlignment = .center
-        view.numberOfLines = 0
         return view
     }()
     private let scrollView = {
@@ -156,7 +152,7 @@ final class ContentStateView: UIView {
         stackView.addArrangedSubview(activityIndicator)
 
         stackView.addArrangedSubview(imageView)
-        stackView.setCustomSpacing(AppTheme.Spacing.large, after: imageView)
+        stackView.setCustomSpacing(AppTheme.Spacing.regular, after: imageView)
         NSLayoutConstraint.activate([
             imageView.widthAnchor.constraint(equalToConstant: 44),
             imageView.heightAnchor.constraint(equalToConstant: 44)
@@ -168,10 +164,10 @@ final class ContentStateView: UIView {
         centerYConstraint.priority = .defaultHigh
         NSLayoutConstraint.activate([
             centerYConstraint,
-            stackView.topAnchor.constraint(greaterThanOrEqualTo: scrollContentView.topAnchor, constant: AppTheme.Spacing.xLarge),
-            stackView.bottomAnchor.constraint(lessThanOrEqualTo: scrollContentView.bottomAnchor, constant: -AppTheme.Spacing.xLarge),
-            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: scrollContentView.leadingAnchor, constant: AppTheme.Spacing.xLarge),
-            stackView.trailingAnchor.constraint(lessThanOrEqualTo: scrollContentView.trailingAnchor, constant: -AppTheme.Spacing.xLarge),
+            stackView.topAnchor.constraint(greaterThanOrEqualTo: scrollContentView.topAnchor, constant: AppTheme.Spacing.large),
+            stackView.bottomAnchor.constraint(lessThanOrEqualTo: scrollContentView.bottomAnchor, constant: -AppTheme.Spacing.large),
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: scrollContentView.leadingAnchor, constant: AppTheme.Spacing.large),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: scrollContentView.trailingAnchor, constant: -AppTheme.Spacing.large),
             stackView.centerXAnchor.constraint(equalTo: scrollContentView.centerXAnchor)
         ])
     }

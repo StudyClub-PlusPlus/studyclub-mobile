@@ -3,59 +3,59 @@ import UIKit
 final class StudyCardCell: UICollectionViewCell {
     private let metadataLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .caption1)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.meta, to: view, color: AppTheme.Palette.secondaryText)
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
     private let categoryLabel = {
         let view = InsetLabel()
-        view.font = .preferredFont(forTextStyle: .caption1)
-        view.textColor = AppTheme.Palette.accent
+        AppTheme.Typography.apply(.caption, to: view, color: AppTheme.Palette.accent)
         view.backgroundColor = AppTheme.Palette.accent.withAlphaComponent(0.10)
         view.layer.cornerRadius = AppTheme.Radius.control
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
-        view.numberOfLines = 0
         return view
     }()
     private let statusLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .caption1)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.caption, to: view, color: AppTheme.Palette.secondaryText)
         return view
     }()
     private let titleLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .headline)
-        view.textColor = AppTheme.Palette.primaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.cardTitle, to: view, color: AppTheme.Palette.primaryText)
         return view
     }()
     private let summaryLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .subheadline)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = AppTheme.isStudyDesignSystemEnabled ? 2 : 0
+        AppTheme.Typography.apply(
+            .bodySmall,
+            to: view,
+            color: AppTheme.Palette.secondaryText,
+            numberOfLines: AppTheme.isStudyDesignSystemEnabled ? 2 : 0
+        )
         return view
     }()
     private let memberImageView = {
         let view = UIImageView(image: UIImage(systemName: "person.2"))
+        view.contentMode = .scaleAspectFit
         view.tintColor = AppTheme.Palette.secondaryText
         view.setContentHuggingPriority(.required, for: .horizontal)
         return view
     }()
     private let memberLabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .caption1)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = AppTheme.isStudyDesignSystemEnabled ? 0 : 1
+        AppTheme.Typography.apply(
+            .caption,
+            to: view,
+            color: AppTheme.Palette.secondaryText,
+            numberOfLines: AppTheme.isStudyDesignSystemEnabled ? 0 : 1
+        )
         return view
     }()
     private let disclosureImageView = {
         let view = UIImageView(image: UIImage(systemName: "chevron.right"))
+        view.contentMode = .scaleAspectFit
         view.tintColor = AppTheme.Palette.secondaryText
         view.setContentHuggingPriority(.required, for: .horizontal)
         if AppTheme.isStudyDesignSystemEnabled {
@@ -74,7 +74,7 @@ final class StudyCardCell: UICollectionViewCell {
     private let contentStack: UIStackView = {
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = AppTheme.Spacing.medium
+        stack.spacing = AppTheme.Spacing.small
         stack.translatesAutoresizingMaskIntoConstraints = false
         return stack
     }()
@@ -121,7 +121,7 @@ final class StudyCardCell: UICollectionViewCell {
         summaryLabel.isHidden = AppTheme.isStudyDesignSystemEnabled && item.summary.isEmpty
         if AppTheme.isStudyDesignSystemEnabled {
             contentStack.setCustomSpacing(
-                item.summary.isEmpty ? AppTheme.Spacing.regular : AppTheme.Spacing.small,
+                item.summary.isEmpty ? AppTheme.Spacing.medium : AppTheme.Spacing.small,
                 after: titleLabel
             )
         }
@@ -137,10 +137,8 @@ final class StudyCardCell: UICollectionViewCell {
         let header: UIView = AppTheme.isStudyDesignSystemEnabled ? metadataLabel : headerStack
         [header, titleLabel, summaryLabel, footerStack].forEach(contentStack.addArrangedSubview)
         contentStack.setCustomSpacing(AppTheme.Spacing.small, after: titleLabel)
-        if AppTheme.isStudyDesignSystemEnabled {
-            contentStack.setCustomSpacing(AppTheme.Spacing.regular, after: summaryLabel)
-        }
-        let padding = AppTheme.isStudyDesignSystemEnabled ? AppTheme.Spacing.large : AppTheme.Spacing.regular
+        contentStack.setCustomSpacing(AppTheme.Spacing.medium, after: summaryLabel)
+        let padding = AppTheme.Layout.cardPadding
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: padding),
             contentStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: padding),
