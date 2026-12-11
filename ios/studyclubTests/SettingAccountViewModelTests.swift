@@ -161,7 +161,7 @@ final class SettingAccountViewModelTests: XCTestCase {
         XCTAssertFalse(onboarding.input.age14Confirmed)
         XCTAssertFalse(onboarding.input.termsOfServiceAgreed)
         XCTAssertNil(onboarding.submit())
-        viewModel.submitSignup(OnboardingViewModel.Input(nickname: "제안", timeZone: "UTC", age14Confirmed: true, termsOfServiceAgreed: true, privacyPolicyAgreed: true))
+        viewModel.submitSignup(OnboardingViewModel.Input(nickname: "제안", timeZone: "Asia/Seoul", age14Confirmed: true, termsOfServiceAgreed: true, privacyPolicyAgreed: true))
         XCTAssertEqual(repository.counts().signup, 0)
         XCTAssertEqual(viewModel.state, .guest)
     }
@@ -586,7 +586,8 @@ final class SettingAccountViewModelTests: XCTestCase {
         let viewModel = SettingAccountViewModel(
             repository: repository,
             isFeatureEnabled: true,
-            allowsConsentAndSubmit: allowsConsent
+            allowsConsentAndSubmit: allowsConsent,
+            deviceTimeZone: "Asia/Seoul"
         )
         await fulfillment(of: [started], timeout: 2)
         repository.onRestore = nil
