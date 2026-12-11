@@ -18,6 +18,8 @@ final class SettingAccountViewModel {
     private let repository: any AuthRepository
     private let allowsConsentAndSubmit: Bool
     private let isMock: Bool
+    private let timeZoneCatalog: TimeZoneCatalog
+    private let deviceTimeZone: String
     private let stateSubject: CurrentValueSubject<State, Never>
     private let presentationSubject: CurrentValueSubject<Presentation, Never>
     private var accountTask: Task<Void, Never>?
@@ -60,7 +62,7 @@ final class SettingAccountViewModel {
     }
 
     init(repository: any AuthRepository, isFeatureEnabled: Bool, allowsConsentAndSubmit: Bool = AuthDocuments().allowsConsentAndSubmit,
-         isMock: Bool = false) {
+         isMock: Bool = false, timeZoneCatalog: TimeZoneCatalog = .default, deviceTimeZone: String = TimeZone.current.identifier) {
         self.repository = repository
         #if DEBUG
         self.isMock = isMock
@@ -68,6 +70,8 @@ final class SettingAccountViewModel {
         self.isMock = false
         #endif
         self.allowsConsentAndSubmit = allowsConsentAndSubmit || self.isMock
+        self.timeZoneCatalog = timeZoneCatalog
+        self.deviceTimeZone = deviceTimeZone
         self.isFeatureEnabled = isFeatureEnabled
         let initial: State = isFeatureEnabled ? .checking : .hidden
         state = initial
@@ -180,10 +184,11 @@ final class SettingAccountViewModel {
 
     func submitSignup(_ input: OnboardingViewModel.Input) {
         guard isFeatureEnabled, allowsConsentAndSubmit, presentation == .signup,
-              onboardingViewModel?.state == .submitting, !isBusy else { return }
+              onboardingViewModel?.state == .submitting, !isBusy,
+              let acceptedTimeZone = timeZoneCatalog.acceptedIdentifier(for: input.timeZone) else { return }
         let registration = MemberRegistration(
             nickname: input.nickname,
-            timeZone: input.timeZone,
+            timeZone: acceptedTimeZone,
             age14Confirmed: input.age14Confirmed,
             termsOfServiceAgreed: input.termsOfServiceAgreed,
             privacyPolicyAgreed: input.privacyPolicyAgreed,
@@ -372,11 +377,18 @@ final class SettingAccountViewModel {
             if let suggestedNickname {
                 onboardingViewModel = OnboardingViewModel(
                     suggestedNickname: suggestedNickname,
+                    deviceTimeZone: deviceTimeZone,
                     allowsConsentAndSubmit: allowsConsentAndSubmit,
-                    isMock: isMock
+                    isMock: isMock,
+                    timeZoneCatalog: timeZoneCatalog
                 )
             } else {
-                onboardingViewModel = OnboardingViewModel(allowsConsentAndSubmit: allowsConsentAndSubmit, isMock: isMock)
+                onboardingViewModel = OnboardingViewModel(
+                    deviceTimeZone: deviceTimeZone,
+                    allowsConsentAndSubmit: allowsConsentAndSubmit,
+                    isMock: isMock,
+                    timeZoneCatalog: timeZoneCatalog
+                )
             }
             loginViewModel = nil
             publishPresentation(.signup)

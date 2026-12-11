@@ -3,8 +3,9 @@ import Foundation
 
 @MainActor
 final class OnboardingViewModel {
-    // Foundation accepts this UTC identifier but omits it from its enumerated catalog.
-    static let timeZoneIdentifiers = Array(Set(TimeZone.knownTimeZoneIdentifiers + ["Etc/UTC"])).sorted()
+    let timeZoneCatalog: TimeZoneCatalog
+    var timeZoneIdentifiers: [String] { timeZoneCatalog.identifiers }
+    var hasValidTimeZone: Bool { timeZoneCatalog.acceptedIdentifier(for: input.timeZone) != nil }
     /// Presentation input only. Task 52 maps this value to the auth Domain contract.
     struct Input: Equatable {
         var nickname: String
@@ -38,6 +39,7 @@ final class OnboardingViewModel {
     var state: State { stateSubject.value }
     private(set) var input: Input
     private(set) var nicknameError: String?
+    private(set) var timeZoneError: String?
     private(set) var consentError: String?
     private(set) var errorMessage: String?
     private let originalInput: Input
@@ -53,14 +55,15 @@ final class OnboardingViewModel {
         isMock ? "Mock 가입 테스트예요. 동의와 제출은 실제 가입이나 약관 승인으로 저장되지 않아요." : "닉네임과 시간대를 확인하고 필요한 항목에 동의해 주세요."
     }
     var canSubmit: Bool {
-        isEditing && allowsConsentAndSubmit && input.hasNickname && input.hasRequiredConsents
+        isEditing && allowsConsentAndSubmit && input.hasNickname && hasValidTimeZone && input.hasRequiredConsents
     }
 
     init(
         suggestedNickname: String = "스터디친구",
         deviceTimeZone: String = TimeZone.current.identifier,
         allowsConsentAndSubmit: Bool = AuthDocuments().allowsConsentAndSubmit,
-        isMock: Bool = false
+        isMock: Bool = false,
+        timeZoneCatalog: TimeZoneCatalog = .default
     ) {
         #if DEBUG
         self.isMock = isMock
@@ -68,10 +71,14 @@ final class OnboardingViewModel {
         self.isMock = false
         #endif
         self.allowsConsentAndSubmit = allowsConsentAndSubmit || self.isMock
-        let zone = Self.timeZoneIdentifiers.contains(deviceTimeZone) ? deviceTimeZone : "Etc/UTC"
+        self.timeZoneCatalog = timeZoneCatalog
+        let zone = timeZoneCatalog.acceptedIdentifier(for: deviceTimeZone) ?? ""
         let initial = Input(nickname: suggestedNickname, timeZone: zone)
         input = initial
         originalInput = initial
+        if zone.isEmpty {
+            timeZoneError = "지원되는 시간대를 선택해 주세요."
+        }
         if !self.allowsConsentAndSubmit {
             consentError = "확정된 약관이 없어 동의하거나 가입을 제출할 수 없어요."
         }
@@ -92,8 +99,10 @@ final class OnboardingViewModel {
     }
 
     func selectTimeZone(_ identifier: String) {
-        guard isEditing, Self.timeZoneIdentifiers.contains(identifier) else { return }
-        input.timeZone = identifier
+        guard isEditing, let accepted = timeZoneCatalog.acceptedIdentifier(for: identifier) else { return }
+        input.timeZone = accepted
+        timeZoneError = nil
+        errorMessage = nil
         publish()
     }
 
@@ -112,6 +121,7 @@ final class OnboardingViewModel {
     func submit() -> Input? {
         guard isEditing, allowsConsentAndSubmit else { return nil }
         nicknameError = input.hasNickname ? nil : "닉네임을 입력해 주세요."
+        timeZoneError = hasValidTimeZone ? nil : "지원되는 시간대를 선택해 주세요."
         consentError = input.hasRequiredConsents ? nil : "필수 항목을 모두 확인해 주세요."
         errorMessage = nil
         guard canSubmit else { publish(); return nil }
@@ -138,6 +148,7 @@ final class OnboardingViewModel {
     func showEditing(message: String? = nil, nicknameError: String? = nil) {
         guard state == .submitting || state == .checkingStatus else { return }
         self.nicknameError = nicknameError
+        timeZoneError = hasValidTimeZone ? nil : "지원되는 시간대를 선택해 주세요."
         consentError = nil
         errorMessage = message
         stateSubject.send(.editing)
@@ -173,6 +184,7 @@ final class OnboardingViewModel {
         guard state != .closed else { return }
         input = Input(nickname: "", timeZone: originalInput.timeZone)
         nicknameError = nil
+        timeZoneError = nil
         consentError = nil
         errorMessage = nil
         stateSubject.send(.closed)
