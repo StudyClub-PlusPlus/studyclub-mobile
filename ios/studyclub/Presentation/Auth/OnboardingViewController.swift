@@ -95,6 +95,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         return view
     }()
     private let nicknameError = OnboardingViewController.errorLabel()
+    private let timeZoneError = OnboardingViewController.errorLabel()
     private let consentError = OnboardingViewController.errorLabel()
     private let ageSwitch = OnboardingViewController.consentSwitch()
     private let termsSwitch = OnboardingViewController.consentSwitch()
@@ -209,6 +210,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         timeZone.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
         timeZone.addAction(UIAction { [weak self] _ in self?.chooseTimeZone() }, for: .touchUpInside)
         timeZoneRow.addArrangedSubview(timeZoneHelp)
+        timeZoneRow.addArrangedSubview(timeZoneError)
 
         content.addArrangedSubview(requiredTitle)
         content.setCustomSpacing(AppTheme.Spacing.small, after: requiredTitle)
@@ -241,9 +243,21 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         if !nickname.isFirstResponder && nickname.markedTextRange == nil { nickname.text = input.nickname }
         nickname.isEnabled = viewModel.isEditing
         timeZone.isEnabled = viewModel.isEditing
-        let localized = TimeZone(identifier: input.timeZone)?.localizedName(for: .standard, locale: .current) ?? ""
-        timeZone.configuration?.title = input.timeZone
-        timeZone.configuration?.subtitle = localized
+        let isTimeZoneSelected = viewModel.hasValidTimeZone
+        var timeZoneConfig = timeZone.configuration
+        timeZoneConfig?.title = isTimeZoneSelected ? input.timeZone : "시간대를 선택해 주세요"
+        timeZoneConfig?.subtitle = isTimeZoneSelected
+            ? TimeZone(identifier: input.timeZone)?.localizedName(for: .standard, locale: .current)
+            : nil
+        timeZoneConfig?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = UIFont.preferredFont(forTextStyle: .body)
+            attributes.foregroundColor = isTimeZoneSelected
+                ? AppTheme.Palette.primaryText
+                : AppTheme.Palette.secondaryText
+            return attributes
+        }
+        timeZone.configuration = timeZoneConfig
         ageSwitch.isOn = input.age14Confirmed
         termsSwitch.isOn = input.termsOfServiceAgreed
         privacySwitch.isOn = input.privacyPolicyAgreed
@@ -252,6 +266,8 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         for control in [ageSwitch, termsSwitch, privacySwitch, marketingSwitch] { control.isEnabled = consentEnabled }
         nicknameError.text = viewModel.nicknameError.map { "ⓘ \($0)" }
         nicknameError.isHidden = viewModel.nicknameError == nil
+        timeZoneError.text = viewModel.timeZoneError.map { "ⓘ \($0)" }
+        timeZoneError.isHidden = viewModel.timeZoneError == nil
         consentError.text = viewModel.consentError.map { "ⓘ \($0)" }
         consentError.isHidden = viewModel.consentError == nil
         failureLabel.text = viewModel.errorMessage
@@ -313,9 +329,15 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
 
     private func chooseTimeZone() {
         view.endEditing(true)
-        navigationController?.pushViewController(TimeZoneViewController(selected: viewModel.input.timeZone) { [weak self] zone in
-            self?.viewModel.selectTimeZone(zone)
-        }, animated: true)
+        navigationController?.pushViewController(
+            TimeZoneViewController(
+                zones: viewModel.timeZoneIdentifiers,
+                selected: viewModel.input.timeZone
+            ) { [weak self] zone in
+                self?.viewModel.selectTimeZone(zone)
+            },
+            animated: true
+        )
     }
 
     @objc private func requestClose() {

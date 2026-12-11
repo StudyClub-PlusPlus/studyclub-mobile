@@ -3,12 +3,17 @@ import UIKit
 @MainActor
 final class TimeZoneViewController: UITableViewController {
     private enum Section { case zones }
-    private let zones = OnboardingViewModel.timeZoneIdentifiers
+    private let zones: [String]
     private let selected: String
     private let onSelect: (String) -> Void
     private var dataSource: UITableViewDiffableDataSource<Section, String>!
 
-    init(selected: String, onSelect: @escaping (String) -> Void) {
+    init(
+        zones: [String],
+        selected: String,
+        onSelect: @escaping (String) -> Void
+    ) {
+        self.zones = zones
         self.selected = selected
         self.onSelect = onSelect
         super.init(style: .insetGrouped)

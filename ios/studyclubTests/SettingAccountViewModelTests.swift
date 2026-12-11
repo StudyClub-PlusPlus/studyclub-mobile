@@ -161,7 +161,7 @@ final class SettingAccountViewModelTests: XCTestCase {
         XCTAssertFalse(onboarding.input.age14Confirmed)
         XCTAssertFalse(onboarding.input.termsOfServiceAgreed)
         XCTAssertNil(onboarding.submit())
-        viewModel.submitSignup(OnboardingViewModel.Input(nickname: "제안", timeZone: "Etc/UTC", age14Confirmed: true, termsOfServiceAgreed: true, privacyPolicyAgreed: true))
+        viewModel.submitSignup(OnboardingViewModel.Input(nickname: "제안", timeZone: "UTC", age14Confirmed: true, termsOfServiceAgreed: true, privacyPolicyAgreed: true))
         XCTAssertEqual(repository.counts().signup, 0)
         XCTAssertEqual(viewModel.state, .guest)
     }
