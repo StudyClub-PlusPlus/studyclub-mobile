@@ -29,26 +29,42 @@ final class TimeZoneViewController: UITableViewController {
         tableView.tintColor = AppTheme.Palette.accent
         tableView.separatorColor = AppTheme.Palette.border
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "zone")
-        dataSource = UITableViewDiffableDataSource(tableView: tableView) { [selected] tableView, indexPath, identifier in
+        dataSource = UITableViewDiffableDataSource(tableView: tableView) { [weak self] tableView, indexPath, identifier in
             let cell = tableView.dequeueReusableCell(withIdentifier: "zone", for: indexPath)
-            var configuration = cell.defaultContentConfiguration()
-            configuration.text = identifier
-            configuration.secondaryText = TimeZone(identifier: identifier)?.localizedName(for: .standard, locale: .current)
-            configuration.textProperties.numberOfLines = 0
-            configuration.textProperties.font = .preferredFont(forTextStyle: .body)
-            configuration.textProperties.color = AppTheme.Palette.primaryText
-            configuration.secondaryTextProperties.numberOfLines = 0
-            configuration.secondaryTextProperties.font = .preferredFont(forTextStyle: .subheadline)
-            configuration.secondaryTextProperties.color = AppTheme.Palette.secondaryText
-            cell.contentConfiguration = configuration
-            cell.backgroundColor = AppTheme.Palette.surface
-            cell.accessoryType = identifier == selected ? .checkmark : .none
+            cell.configurationUpdateHandler = { [weak self] cell, _ in
+                self?.configure(cell, identifier: identifier)
+            }
+            self?.configure(cell, identifier: identifier)
             return cell
         }
         var snapshot = NSDiffableDataSourceSnapshot<Section, String>()
         snapshot.appendSections([.zones])
         snapshot.appendItems(zones)
         dataSource.apply(snapshot, animatingDifferences: false)
+
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: TimeZoneViewController, _) in
+            var snapshot = self.dataSource.snapshot()
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            self.dataSource.apply(snapshot, animatingDifferences: false)
+        }
+    }
+
+    private func configure(_ cell: UITableViewCell, identifier: String) {
+        var configuration = cell.defaultContentConfiguration()
+        configuration.text = identifier
+        configuration.secondaryText = TimeZone(identifier: identifier)?
+            .localizedName(for: .standard, locale: .current)
+        configuration.textProperties.numberOfLines = 0
+        configuration.textProperties.font = AppTheme.Typography.font(.body, compatibleWith: traitCollection)
+        configuration.textProperties.color = AppTheme.Palette.primaryText
+        configuration.secondaryTextProperties.numberOfLines = 0
+        configuration.secondaryTextProperties.font = AppTheme.Typography.font(.helper, compatibleWith: traitCollection)
+        configuration.secondaryTextProperties.color = AccountPresentationColors.secondaryText()
+        cell.contentConfiguration = configuration
+        var background = UIBackgroundConfiguration.listCell()
+        background.backgroundColor = AppTheme.Palette.surface
+        cell.backgroundConfiguration = background
+        cell.accessoryType = identifier == selected ? .checkmark : .none
     }
 
     override func viewDidAppear(_ animated: Bool) {

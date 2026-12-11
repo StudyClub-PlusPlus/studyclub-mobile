@@ -21,22 +21,42 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         let view = UIStackView()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.axis = .vertical
-        view.spacing = AppTheme.Spacing.xLarge
+        view.spacing = AppTheme.Layout.sectionGap
         return view
     }()
-    private let heading = OnboardingViewController.label("스터디클럽에서 사용할 정보를 알려주세요", style: .title2)
-    private let introduction = OnboardingViewController.label("닉네임과 시간대를 확인하고 필요한 항목에 동의해 주세요.", style: .body, secondary: true)
+    private let heading = OnboardingViewController.label("스터디클럽에서 사용할 정보를 알려주세요", role: .pageHeading)
+    private let introduction = OnboardingViewController.label(
+        "닉네임과 시간대를 확인하고 필요한 항목에 동의해 주세요.",
+        role: .body,
+        color: AccountPresentationColors.secondaryText()
+    )
     private let informationGroup = OnboardingViewController.group()
     private let requiredGroup = OnboardingViewController.group()
     private let optionalGroup = OnboardingViewController.group()
     private let nicknameRow = OnboardingViewController.paddedRow()
     private let timeZoneRow = OnboardingViewController.paddedRow()
-    private let nicknameTitle = OnboardingViewController.label("닉네임", style: .headline)
-    private let nicknameHelp = OnboardingViewController.label("스터디클럽에서 사용할 이름이에요.", style: .subheadline, secondary: true)
-    private let timeZoneTitle = OnboardingViewController.label("시간대", style: .headline)
-    private let timeZoneHelp = OnboardingViewController.label("스터디 일정은 이 시간대를 기준으로 표시돼요.", style: .subheadline, secondary: true)
-    private let requiredTitle = OnboardingViewController.label("필수 동의", style: .subheadline, secondary: true)
-    private let optionalTitle = OnboardingViewController.label("선택 동의", style: .subheadline, secondary: true)
+    private let nicknameTitle = OnboardingViewController.label("닉네임", role: .sectionTitle)
+    private let nicknameHelp = OnboardingViewController.label(
+        "스터디클럽에서 사용할 이름이에요.",
+        role: .helper,
+        color: AccountPresentationColors.secondaryText()
+    )
+    private let timeZoneTitle = OnboardingViewController.label("시간대", role: .sectionTitle)
+    private let timeZoneHelp = OnboardingViewController.label(
+        "스터디 일정은 이 시간대를 기준으로 표시돼요.",
+        role: .helper,
+        color: AccountPresentationColors.secondaryText()
+    )
+    private let requiredTitle = OnboardingViewController.label(
+        "필수 동의",
+        role: .helper,
+        color: AccountPresentationColors.secondaryText()
+    )
+    private let optionalTitle = OnboardingViewController.label(
+        "선택 동의",
+        role: .helper,
+        color: AccountPresentationColors.secondaryText()
+    )
     private let stateArea: UIStackView = {
         let view = UIStackView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -59,7 +79,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         view.textColor = AppTheme.Palette.primaryText
         view.tintColor = AppTheme.Palette.accent
         view.placeholder = "닉네임을 입력하세요"
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font = AppTheme.Typography.font(.body, compatibleWith: view.traitCollection)
         view.adjustsFontForContentSizeCategory = true
         view.autocorrectionType = .no
         view.autocapitalizationType = .none
@@ -75,23 +95,29 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         configuration.imagePadding = AppTheme.Spacing.small
         configuration.contentInsets = .zero
         configuration.titleAlignment = .leading
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak view] attributes in
             var attributes = attributes
-            attributes.font = UIFont.preferredFont(forTextStyle: .body)
+            attributes.font = AppTheme.Typography.font(.body, compatibleWith: view?.traitCollection)
             attributes.foregroundColor = AppTheme.Palette.primaryText
             return attributes
         }
-        configuration.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        configuration.subtitleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak view] attributes in
             var attributes = attributes
-            attributes.font = UIFont.preferredFont(forTextStyle: .subheadline)
-            attributes.foregroundColor = AppTheme.Palette.secondaryText
+            attributes.font = AppTheme.Typography.font(.helper, compatibleWith: view?.traitCollection)
+            attributes.foregroundColor = AccountPresentationColors.secondaryText()
             return attributes
         }
         view.configuration = configuration
         view.contentHorizontalAlignment = .leading
         view.titleLabel?.numberOfLines = 0
-        view.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        view.titleLabel?.adjustsFontForContentSizeCategory = true
+        view.subtitleLabel?.numberOfLines = 0
+        view.subtitleLabel?.adjustsFontForContentSizeCategory = true
         view.tintColor = AppTheme.Palette.accent
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (button: UIButton, _) in
+            button.setNeedsUpdateConfiguration()
+            button.invalidateIntrinsicContentSize()
+        }
         return view
     }()
     private let nicknameError = OnboardingViewController.errorLabel()
@@ -106,22 +132,36 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
-    private let statusLabel = OnboardingViewController.label("", style: .subheadline, secondary: true)
+    private let statusLabel = OnboardingViewController.label("", role: .bodySmall, color: AccountPresentationColors.secondaryText())
     private let failureLabel = OnboardingViewController.errorLabel()
     private let submitButton: UIButton = {
         let view = UIButton(type: .system)
         view.translatesAutoresizingMaskIntoConstraints = false
         var configuration = UIButton.Configuration.filled()
         configuration.title = "가입 완료"
-        configuration.baseBackgroundColor = AppTheme.Palette.accent
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        let primary = AccountPresentationColors.primaryButton()
+        configuration.baseBackgroundColor = primary.background
+        configuration.baseForegroundColor = primary.foreground
+        configuration.cornerStyle = .fixed
+        configuration.background.cornerRadius = AppTheme.Radius.control
+        configuration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.medium,
+            leading: AppTheme.Layout.screenHorizontal,
+            bottom: AppTheme.Spacing.medium,
+            trailing: AppTheme.Layout.screenHorizontal
+        )
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak view] attributes in
             var attributes = attributes
-            attributes.font = UIFont.preferredFont(forTextStyle: .headline)
+            attributes.font = AppTheme.Typography.font(.buttonLabel, compatibleWith: view?.traitCollection)
             return attributes
         }
-        configuration.cornerStyle = .medium
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
         view.configuration = configuration
+        view.titleLabel?.adjustsFontForContentSizeCategory = true
+        view.titleLabel?.numberOfLines = 0
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+            button.setNeedsUpdateConfiguration()
+            button.invalidateIntrinsicContentSize()
+        }
         return view
     }()
 
@@ -148,10 +188,17 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         super.viewDidLoad()
         configureView()
         viewModel.statePublisher.sink { [weak self] _ in self?.updateViews() }.store(in: &subscriptions)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: OnboardingViewController, _) in
+            self.updateGroupBorders()
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateGroupBorders()
+    }
+
+    private func updateGroupBorders() {
         for group in [informationGroup, requiredGroup, optionalGroup] {
             group.layer.borderWidth = 1 / max(traitCollection.displayScale, 1)
             group.layer.borderColor = AppTheme.Palette.border.resolvedColor(with: traitCollection).cgColor
@@ -177,18 +224,18 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         ])
 
         scrollView.addSubview(content)
-        let equalWidth = content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -2 * AppTheme.Spacing.large)
+        let equalWidth = content.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -2 * AppTheme.Layout.screenHorizontal)
         equalWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: AppTheme.Spacing.xLarge),
+            content.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: AppTheme.Spacing.large),
             content.centerXAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerXAnchor),
-            content.leadingAnchor.constraint(greaterThanOrEqualTo: scrollView.contentLayoutGuide.leadingAnchor, constant: AppTheme.Spacing.large),
-            content.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -AppTheme.Spacing.large),
-            content.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.xLarge),
-            content.widthAnchor.constraint(lessThanOrEqualToConstant: 560), equalWidth
+            content.leadingAnchor.constraint(greaterThanOrEqualTo: scrollView.contentLayoutGuide.leadingAnchor, constant: AppTheme.Layout.screenHorizontal),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -AppTheme.Layout.screenHorizontal),
+            content.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.large),
+            content.widthAnchor.constraint(lessThanOrEqualToConstant: AppTheme.Layout.readableMaxWidth), equalWidth
         ])
         content.addArrangedSubview(heading)
-        content.setCustomSpacing(AppTheme.Spacing.medium, after: heading)
+        content.setCustomSpacing(AppTheme.Spacing.small, after: heading)
         content.addArrangedSubview(introduction)
         introduction.text = viewModel.introduction
 
@@ -196,7 +243,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         informationGroup.addArrangedSubview(nicknameRow)
         nicknameRow.addArrangedSubview(nicknameTitle)
         nicknameRow.addArrangedSubview(nickname)
-        nickname.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        nickname.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.controlHeight).isActive = true
         nickname.text = viewModel.input.nickname
         nickname.delegate = self
         nickname.addTarget(self, action: #selector(nicknameChanged), for: .editingChanged)
@@ -207,7 +254,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         informationGroup.addArrangedSubview(timeZoneRow)
         timeZoneRow.addArrangedSubview(timeZoneTitle)
         timeZoneRow.addArrangedSubview(timeZone)
-        timeZone.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        timeZone.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.controlHeight).isActive = true
         timeZone.addAction(UIAction { [weak self] _ in self?.chooseTimeZone() }, for: .touchUpInside)
         timeZoneRow.addArrangedSubview(timeZoneHelp)
         timeZoneRow.addArrangedSubview(timeZoneError)
@@ -233,7 +280,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         progressRow.addArrangedSubview(statusLabel)
         stateArea.addArrangedSubview(failureLabel)
         content.addArrangedSubview(submitButton)
-        submitButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        submitButton.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.controlHeight).isActive = true
         submitButton.addAction(UIAction { [weak self] _ in self?.submit() }, for: .touchUpInside)
     }
 
@@ -249,12 +296,12 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         timeZoneConfig?.subtitle = isTimeZoneSelected
             ? TimeZone(identifier: input.timeZone)?.localizedName(for: .standard, locale: .current)
             : nil
-        timeZoneConfig?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+        timeZoneConfig?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak button = timeZone] attributes in
             var attributes = attributes
-            attributes.font = UIFont.preferredFont(forTextStyle: .body)
+            attributes.font = AppTheme.Typography.font(.body, compatibleWith: button?.traitCollection)
             attributes.foregroundColor = isTimeZoneSelected
                 ? AppTheme.Palette.primaryText
-                : AppTheme.Palette.secondaryText
+                : AccountPresentationColors.secondaryText()
             return attributes
         }
         timeZone.configuration = timeZoneConfig
@@ -290,13 +337,15 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         stateArea.isHidden = statusLabel.text == nil && viewModel.errorMessage == nil
         spinner.isHidden = !viewModel.isBusy
         if viewModel.isBusy { spinner.startAnimating() } else { spinner.stopAnimating() }
+        var submitConfig = submitButton.configuration
         if viewModel.state == .cleanupFailed {
-            submitButton.setTitle("정리 다시 시도", for: .normal)
+            submitConfig?.title = "정리 다시 시도"
             submitButton.isEnabled = true
         } else {
-            submitButton.setTitle(viewModel.requiresStatusCheck ? "다시 확인" : "가입 완료", for: .normal)
+            submitConfig?.title = viewModel.requiresStatusCheck ? "다시 확인" : "가입 완료"
             submitButton.isEnabled = viewModel.canSubmit || viewModel.state == .unknownStatus
         }
+        submitButton.configuration = submitConfig
     }
 
     @objc private func nicknameChanged() { viewModel.updateNickname(nickname.text ?? "") }
@@ -373,7 +422,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         let controller = UIViewController()
         controller.title = kind.rawValue
         controller.view.backgroundColor = AppTheme.Palette.canvas
-        let text = Self.label(AuthDocuments().content(for: kind), style: .body)
+        let text = Self.label(AuthDocuments().content(for: kind), role: .body)
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
         controller.view.addSubview(scroll)
@@ -385,29 +434,29 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         ])
         scroll.addSubview(text)
         NSLayoutConstraint.activate([
-            text.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: AppTheme.Spacing.xLarge),
-            text.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: AppTheme.Spacing.large),
-            text.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -AppTheme.Spacing.large),
-            text.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.xLarge),
-            text.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * AppTheme.Spacing.large)
+            text.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: AppTheme.Spacing.large),
+            text.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: AppTheme.Layout.screenHorizontal),
+            text.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -AppTheme.Layout.screenHorizontal),
+            text.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.large),
+            text.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -2 * AppTheme.Layout.screenHorizontal)
         ])
         navigationController?.pushViewController(controller, animated: true)
     }
 
-    private static func label(_ text: String, style: UIFont.TextStyle, secondary: Bool = false) -> UILabel {
+    private static func label(
+        _ text: String,
+        role: AppTheme.Typography.Role,
+        color: UIColor = AppTheme.Palette.primaryText
+    ) -> UILabel {
         let view = UILabel()
         view.translatesAutoresizingMaskIntoConstraints = false
         view.text = text
-        view.font = .preferredFont(forTextStyle: style)
-        view.textColor = secondary ? AppTheme.Palette.secondaryText : AppTheme.Palette.primaryText
-        view.numberOfLines = 0
-        view.adjustsFontForContentSizeCategory = true
+        AppTheme.Typography.apply(role, to: view, color: color)
         return view
     }
 
     private static func errorLabel() -> UILabel {
-        let view = label("", style: .subheadline)
-        view.textColor = AppTheme.Palette.error
+        let view = label("", role: .helper, color: AccountPresentationColors.errorText())
         view.isHidden = true
         return view
     }
@@ -418,6 +467,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         view.axis = .vertical
         view.backgroundColor = AppTheme.Palette.surface
         view.layer.cornerRadius = AppTheme.Radius.card
+        view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
         return view
     }
@@ -456,7 +506,7 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
         row.spacing = AppTheme.Spacing.regular
         row.alignment = .center
         container.addArrangedSubview(row)
-        row.addArrangedSubview(Self.label(text, style: .body))
+        row.addArrangedSubview(Self.label(text, role: .body))
         control.translatesAutoresizingMaskIntoConstraints = false
         row.addArrangedSubview(control)
         control.setContentHuggingPriority(.required, for: .horizontal)
@@ -470,12 +520,30 @@ final class OnboardingViewController: UIViewController, UITextFieldDelegate {
     private func documentButton(_ kind: AuthDocuments.Kind) -> UIButton {
         let button = UIButton(type: .system)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.setTitle("\(kind.rawValue) 보기", for: .normal)
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = "\(kind.rawValue) 보기"
+        configuration.baseForegroundColor = AppTheme.Palette.accent
+        configuration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.small,
+            leading: 0,
+            bottom: AppTheme.Spacing.small,
+            trailing: AppTheme.Spacing.small
+        )
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak button] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.bodySmall, compatibleWith: button?.traitCollection)
+            return outgoing
+        }
+        button.configuration = configuration
         button.tintColor = AppTheme.Palette.accent
         button.contentHorizontalAlignment = .leading
-        button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 0
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+            button.setNeedsUpdateConfiguration()
+            button.invalidateIntrinsicContentSize()
+        }
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: AppTheme.Layout.compactControlHeight).isActive = true
         button.addAction(UIAction { [weak self] _ in self?.openDocument(kind) }, for: .touchUpInside)
         return button
     }
