@@ -1,10 +1,10 @@
 # Feature flag workflow
 
-`study.search`는 로그인·목록 API 플래그와 독립적인 검색 플래그다. InProgress이며 일반 Debug/Release 기본 OFF다. STAGE 기본값은 ON이고 모든 구성에서 기존 저장 override를 읽는다. 이 등록 작업은 검색 UI나 요청을 추가하지 않는다. 후속 검색 화면과 Repository는 생성 시 값을 고정하고 OFF에서 진입과 검색 요청을 차단한다. 실제 검색 경로와 배포별 QA 전에는 Ready로 전환하지 않는다.
+`study.search`는 로그인·목록 API 플래그와 독립적인 검색 플래그다. SC36에서 Simulator 검색 경로 검증을 마쳐 Ready로 전환했으며 일반 Debug/Release와 STAGE 기본값은 모두 ON이고 모든 구성에서 기존 저장 override를 읽는다. 검색 화면과 Repository는 생성 시 값을 고정하고 OFF override에서 진입과 검색 요청을 차단한다. 실기기 한국어 키보드 확인은 TestFlight 빌드에서 수행한다.
 
 ## Current foundation
 
-The app catalog in `ios/studyclub/Domain/Configuration/FeatureFlag.swift` contains Ready study.detail-api, study.list-api, study.design-system, auth.google-login, account.mypage and study.my-studies. Normal Debug and Release builds default Ready ON and InProgress OFF; STAGE builds default all flags ON. Both Debug and Release resolve persisted overrides before stage defaults. Only Debug exposes developer settings and mutation/reset methods. Repository mode alone differs: Debug follows its saved Mock/Real selection; Release always uses Real. Feature flags never select Mock/Real.
+The app catalog in `ios/studyclub/Domain/Configuration/FeatureFlag.swift` contains Ready study.detail-api, study.list-api, study.design-system, auth.google-login, account.mypage, study.my-studies and study.search. Normal Debug and Release builds default Ready ON and InProgress OFF; STAGE builds default all flags ON. Both Debug and Release resolve persisted overrides before stage defaults. Only Debug exposes developer settings and mutation/reset methods. Repository mode alone differs: Debug follows its saved Mock/Real selection; Release always uses Real. Feature flags never select Mock/Real.
 
 On 2026-10-23, the user explicitly selected default ON for study.list-api and study.design-system (SC72). This rollout decision changes their stage to Ready; it is not new evidence of deployment-specific QA. Existing saved overrides remain effective until reset.
 

@@ -1,10 +1,10 @@
 # 스터디 목록·검색 분리 및 연결 계획
 
-상태: 2026-10-23 구현 기준은 이 문서 상단이다. SC74 플래그·SC75 API는 main에 반영됐고 SC76은 독립 검색 화면을 연결해 검증 중이다. `study.search`는 InProgress·기본 OFF다. 아래 2026-09-18 계획은 역사 기록이며 현재 구현·배포 완료 기준으로 읽지 않는다.
+상태: SC36에서 Simulator 검색 QA를 거쳐 `study.search`를 Ready·기본 ON으로 전환했다. Ready는 기본 노출 결정이며, 실기기 한글 IME와 배포 서버 QA는 #59(TestFlight)에서 공개 배포 전에 확인한다. 아래 2026-09-18 계획은 역사 기록이며 현재 구현·배포 완료 기준으로 읽지 않는다.
 
 ## 2026-10-23 구현 계약 갱신 · #96 / SC74–76
 
-검색은 로그인과 독립적이다. `study.search`는 InProgress·기본 OFF이며 목록·인증 플래그와 별도로 적용한다. 아래 2026-09-18의 OPEN/cohort 및 14개 카테고리 설명은 당시 소스 기록이다. 현재 요청은 `GET /api/studies?keyword=<text>&offset=0&limit=20`이고, 필터를 고르면 `status=RECRUITING|ONGOING|CLOSED`, `category=<11개 StudyCategory>`를 보낸다. 전체는 해당 파라미터를 생략한다. 인증 헤더·별도 검색 endpoint·DTO를 추가하지 않는다.
+검색은 로그인과 독립적이다. `study.search`는 Ready·기본 ON이며 목록·인증 플래그와 별도로 적용한다. 아래 2026-09-18의 OPEN/cohort 및 14개 카테고리 설명은 당시 소스 기록이다. 현재 요청은 `GET /api/studies?keyword=<text>&offset=0&limit=20`이고, 필터를 고르면 `status=RECRUITING|ONGOING|CLOSED`, `category=<11개 StudyCategory>`를 보낸다. 전체는 해당 파라미터를 생략한다. 인증 헤더·별도 검색 endpoint·DTO를 추가하지 않는다.
 
 현재 서버 근거는 [main 61d46fb1의 Controller](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/61d46fb1d78a7b4744cb4aaa40c07ebfbc8791e7/backend/api/src/main/java/com/studyclub/api/study/StudyController.java), [DAO](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/61d46fb1d78a7b4744cb4aaa40c07ebfbc8791e7/backend/api/src/main/java/com/studyclub/api/study/StudyListJpqlDao.java), [카테고리](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/61d46fb1d78a7b4744cb4aaa40c07ebfbc8791e7/backend/domain/src/main/java/com/studyclub/domain/study/StudyCategory.java)다. 공개·숨김 아님·DRAFT 제외이며 최신 기수로 묶지 않는다. 키워드는 제목·한 줄 소개를 검색한다. 예전 최신 기수 제한 문제는 현재 소스에서 제거됐다. 소스 확인은 배포 API 검증과 구분한다.
 
@@ -16,9 +16,9 @@
 
 UISearchController 결과 화면·ViewModel·필터·snapshot을 구현했다. Main은 생성 시 플래그를 고정하며 변경은 앱 재실행 또는 기존 루트 재생성 후 적용한다. 검색 입력 시작 전에 원래 탐색 offset을 한 번 저장하고 취소 후 복원한다. 검색 결과의 ID는 모집 목록 조회 없이 Detail로 전달한다. 300ms 자동 갱신과 삭제·조합·필터 교체·종료의 취소 guard를 구현했다.
 
-Debug Real에서 인증 OFF 검색, 초기 빈 화면·0건·내용·상태/분야 필터·다음 페이지·종료 ID86 상세·지움·필터 유지와 취소 후 목록 위치를 확인했다. 한글 문자열은 AX setValue로 입력했으므로 실제 markedTextRange 조합 검증은 아니다. 실제 한글 IME 조합과 배포별 QA는 Ready 전 조건으로 남긴다. Mock·제어된 실패 화면·실제 공개 서버와 단위 테스트 근거를 구분한 최종 후보 기록은 `docs/evidence/sc-76-search/`에 둔다. 이 구현 확인은 Ready 전환을 뜻하지 않는다.
+SC76 당시에는 Debug Real에서 인증 OFF 검색, 초기 빈 화면·0건·내용·상태/분야 필터·다음 페이지·종료 ID86 상세·지움·필터 유지와 취소 후 목록 위치를 확인했다. 한글 문자열은 AX setValue로 입력했으므로 당시에는 실제 markedTextRange 조합 검증이 아니었고, 실제 한글 IME 조합과 배포별 QA를 후속 조건으로 남겨 두었다. Mock·제어된 실패 화면·실제 공개 서버와 단위 테스트 근거를 구분한 당시 후보 기록은 `docs/evidence/sc-76-search/`에 두었으며 당시 구현 확인만으로 Ready 전환을 뜻하지 않았다.
 
-SC78 후속에서 검색 취소 후 offset을 복원한 다음 navigation bar layout을 갱신해 접힌 제목도 복원한다. 실제17e 한국어 화면 키 입력·확정·삭제, ordinary Release의 override 없는 기본 OFF·검색 ON·상세 복귀, 검색 전용 client transport 실패와 동일 조건 실제 배포 재시도를 확인했다. 이 한국어 입력기는 updater·editingChanged·다음 실행 차례 모두 marked range를 nil로 제공했다. native marked!=nil·sub300ms 연타를 관측했다고 확대하지 않으며, 해당 취소/조합 guard는 deterministic 테스트와 구분한다. 상세 후보·관측 한계는 [SC78 증거](../evidence/sc-78-search-qa/README.md)를 따른다. InProgress·기본 OFF 및 별도 Ready 전환 원칙은 유지한다.
+SC78 후속에서 검색 취소 후 offset을 복원한 다음 navigation bar layout을 갱신해 접힌 제목도 복원한다. 실제17e 한국어 화면 키 입력·확정·삭제, ordinary Release의 override 없는 기본 OFF·검색 ON·상세 복귀, 검색 전용 client transport 실패와 동일 조건 실제 배포 재시도를 확인했다. 이 한국어 입력기는 updater·editingChanged·다음 실행 차례 모두 marked range를 nil로 제공했다. native marked!=nil·sub300ms 연타를 관측했다고 확대하지 않으며, 해당 취소/조합 guard는 deterministic 테스트와 구분한다. 상세 후보·관측 한계는 [SC78 증거](../evidence/sc-78-search-qa/README.md)를 따른다. 이후 SC36에서 Simulator QA를 마치고 Ready·기본 ON으로 전환했다. Ready는 기본 노출 결정이며, 실기기 한글 IME와 배포 서버 QA는 #59(TestFlight)에서 공개 배포 전에 확인한다.
 
 ## 이하 2026-09-18 초기 계획 · 역사 기록
 

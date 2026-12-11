@@ -38,7 +38,7 @@ enum FeatureFlag: CaseIterable {
             FeatureFlagDefinition(
                 id: "study.search",
                 name: "스터디 검색 · 앱 재실행",
-                stage: .inProgress
+                stage: .ready
             )
         case .studyListAPI:
             FeatureFlagDefinition(
