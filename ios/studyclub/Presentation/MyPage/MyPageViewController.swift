@@ -3,6 +3,8 @@ import UIKit
 /// Keeps the profile card and shares SC52's account presentation and cleanup implementation.
 @MainActor
 final class MyPageViewController: SettingViewController {
+    private var actionButtonMinHeightConstraint: NSLayoutConstraint?
+
     private let scrollView: UIScrollView = {
         let view = UIScrollView()
         view.translatesAutoresizingMaskIntoConstraints = false
@@ -11,11 +13,18 @@ final class MyPageViewController: SettingViewController {
     private let stackView: UIStackView = {
         let view = UIStackView()
         view.axis = .vertical
-        view.spacing = AppTheme.Spacing.xLarge
+        view.spacing = AppTheme.Spacing.regular
         view.isLayoutMarginsRelativeArrangement = true
-        view.directionalLayoutMargins = .init(top: 24, leading: 24, bottom: 24, trailing: 24)
+        view.directionalLayoutMargins = .init(
+            top: AppTheme.Spacing.large,
+            leading: AppTheme.Spacing.large,
+            bottom: AppTheme.Spacing.large,
+            trailing: AppTheme.Spacing.large
+        )
         view.backgroundColor = AppTheme.Palette.surface
         view.layer.cornerRadius = AppTheme.Radius.card
+        view.layer.cornerCurve = .continuous
+        view.clipsToBounds = true
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
@@ -28,16 +37,12 @@ final class MyPageViewController: SettingViewController {
     }()
     private let headingLabel: UILabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .title2)
-        view.textColor = AppTheme.Palette.primaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.pageHeading, to: view, color: AppTheme.Palette.primaryText)
         return view
     }()
     private let bodyLabel: UILabel = {
         let view = UILabel()
-        view.font = .preferredFont(forTextStyle: .body)
-        view.textColor = AppTheme.Palette.secondaryText
-        view.numberOfLines = 0
+        AppTheme.Typography.apply(.body, to: view, color: AccountPresentationColors.secondaryText())
         return view
     }()
     private let activity: UIActivityIndicatorView = {
@@ -48,11 +53,54 @@ final class MyPageViewController: SettingViewController {
     }()
     private let actionButton: UIButton = {
         let view = UIButton(type: .system)
-        view.configuration = .filled()
+        var configuration = UIButton.Configuration.filled()
+        let primary = AccountPresentationColors.primaryButton()
+        configuration.baseBackgroundColor = primary.background
+        configuration.baseForegroundColor = primary.foreground
+        configuration.cornerStyle = .fixed
+        configuration.background.cornerRadius = AppTheme.Radius.button
+        configuration.contentInsets = NSDirectionalEdgeInsets(
+            top: AppTheme.Spacing.medium,
+            leading: AppTheme.Layout.screenHorizontal,
+            bottom: AppTheme.Spacing.medium,
+            trailing: AppTheme.Layout.screenHorizontal
+        )
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak view] incoming in
+            var outgoing = incoming
+            outgoing.font = AppTheme.Typography.font(.buttonLabel, compatibleWith: view?.traitCollection)
+            return outgoing
+        }
+        view.configuration = configuration
         view.tintColor = AppTheme.Palette.accent
+        view.titleLabel?.adjustsFontForContentSizeCategory = true
+        view.titleLabel?.numberOfLines = 0
+        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (button: UIButton, _) in
+            button.setNeedsUpdateConfiguration()
+            button.invalidateIntrinsicContentSize()
+        }
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (self: MyPageViewController, _) in
+            self.updateCardBorder()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        updateCardBorder()
+    }
+
+    private func updateCardBorder() {
+        stackView.layer.borderWidth = 1 / max(traitCollection.displayScale, 1)
+        stackView.layer.borderColor = AppTheme.Palette.border
+            .resolvedColor(with: traitCollection)
+            .withAlphaComponent(AppTheme.isStudyDesignSystemEnabled ? 1 : 0.35)
+            .cgColor
+    }
 
     override func configureView() {
         title = "마이페이지"
@@ -67,58 +115,80 @@ final class MyPageViewController: SettingViewController {
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
         scrollView.addSubview(stackView)
-        let preferredWidth = stackView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor, constant: -32)
+        let preferredWidth = stackView.widthAnchor.constraint(
+            equalTo: scrollView.frameLayoutGuide.widthAnchor,
+            constant: -2 * AppTheme.Layout.screenHorizontal
+        )
         preferredWidth.priority = .init(999)
         NSLayoutConstraint.activate([
-            stackView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 32),
-            stackView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -32),
+            stackView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: AppTheme.Spacing.regular),
+            stackView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -AppTheme.Spacing.regular),
+            stackView.leadingAnchor.constraint(greaterThanOrEqualTo: scrollView.contentLayoutGuide.leadingAnchor, constant: AppTheme.Layout.screenHorizontal),
+            stackView.trailingAnchor.constraint(lessThanOrEqualTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -AppTheme.Layout.screenHorizontal),
             scrollView.contentLayoutGuide.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
             stackView.centerXAnchor.constraint(equalTo: scrollView.frameLayoutGuide.centerXAnchor),
-            stackView.widthAnchor.constraint(lessThanOrEqualToConstant: 560), preferredWidth
+            stackView.widthAnchor.constraint(lessThanOrEqualToConstant: AppTheme.Layout.readableMaxWidth),
+            preferredWidth
         ])
         stackView.addArrangedSubview(avatarView)
-        avatarView.heightAnchor.constraint(equalToConstant: 72).isActive = true
+        avatarView.heightAnchor.constraint(equalToConstant: 56).isActive = true
         stackView.addArrangedSubview(headingLabel)
         stackView.addArrangedSubview(bodyLabel)
         stackView.addArrangedSubview(activity)
         stackView.addArrangedSubview(actionButton)
-        actionButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+        actionButtonMinHeightConstraint = actionButton.heightAnchor.constraint(
+            greaterThanOrEqualToConstant: AppTheme.Layout.controlHeight
+        )
         actionButton.addTarget(self, action: #selector(performAction), for: .touchUpInside)
     }
 
     override func updateViews() {
         activity.stopAnimating()
-        actionButton.isHidden = false
-        actionButton.tintColor = AppTheme.Palette.accent
+        actionButtonMinHeightConstraint?.isActive = false
+        var actionConfig = actionButton.configuration ?? .filled()
+        let primary = AccountPresentationColors.primaryButton()
+        actionConfig.baseBackgroundColor = primary.background
+        actionConfig.baseForegroundColor = primary.foreground
+        var showAction = true
+        actionButton.tintColor = primary.background
         switch viewModel.state {
         case .hidden:
             headingLabel.text = "계정 기능을 준비하고 있어요"
             bodyLabel.text = "아직 로그인 기능이 제공되지 않아요."
-            actionButton.isHidden = true
+            showAction = false
         case .guest:
             headingLabel.text = "로그인이 필요해요"
             bodyLabel.text = "로그인하고 내 계정 정보를 확인하세요."
-            actionButton.setTitle("로그인", for: .normal)
+            actionConfig.title = "로그인"
         case .checking:
             headingLabel.text = "로그인 상태를 확인하고 있어요…"
             bodyLabel.text = "잠시만 기다려 주세요."
             activity.startAnimating()
-            actionButton.isHidden = true
+            showAction = false
         case .connectionFailure:
             headingLabel.text = "로그인 상태를 확인하지 못했어요."
             bodyLabel.text = "연결을 확인하고 다시 시도해 주세요."
-            actionButton.setTitle("다시 확인", for: .normal)
+            actionConfig.title = "다시 확인"
         case let .member(nickname):
             headingLabel.text = nickname
             bodyLabel.text = "로그인됨"
-            actionButton.setTitle("로그아웃", for: .normal)
-            actionButton.tintColor = AppTheme.Palette.error
+            actionConfig.title = "로그아웃"
+            let destructive = AccountPresentationColors.destructiveButton()
+            actionConfig.baseBackgroundColor = destructive.background
+            actionConfig.baseForegroundColor = destructive.foreground
+            actionButton.tintColor = destructive.background
         case let .logoutFailure(nickname):
             headingLabel.text = nickname
             bodyLabel.text = "로그아웃하지 못했어요. 다시 시도해 주세요."
-            actionButton.setTitle("로그아웃 다시 시도", for: .normal)
-            actionButton.tintColor = AppTheme.Palette.error
+            actionConfig.title = "로그아웃 다시 시도"
+            let destructive = AccountPresentationColors.destructiveButton()
+            actionConfig.baseBackgroundColor = destructive.background
+            actionConfig.baseForegroundColor = destructive.foreground
+            actionButton.tintColor = destructive.background
         }
+        actionButton.configuration = actionConfig
+        actionButton.isHidden = !showAction
+        actionButtonMinHeightConstraint?.isActive = showAction
     }
 
     @objc private func performAction() {

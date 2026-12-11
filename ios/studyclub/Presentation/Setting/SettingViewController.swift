@@ -1,6 +1,69 @@
 import Combine
 import UIKit
 
+enum AccountPresentationColors {
+    /// Ensures secondary copy meets >= 4.5:1 WCAG AA contrast when `study.design-system` is OFF
+    /// without altering the global `AppTheme.Palette.scheme(isDesignSystemEnabled: false)` contract.
+    static func secondaryText(isDesignSystemEnabled: Bool = AppTheme.isStudyDesignSystemEnabled) -> UIColor {
+        guard !isDesignSystemEnabled else { return AppTheme.Palette.secondaryText }
+        let fallback = AppTheme.Palette.scheme(isDesignSystemEnabled: false).secondaryText
+        return UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return fallback.resolvedColor(with: traits)
+            }
+            return UIColor(red: 0.235, green: 0.235, blue: 0.263, alpha: 0.78)
+        }
+    }
+
+    /// Ensures inline error/destructive labels meet >= 4.5:1 contrast on light and dark surfaces in OFF mode.
+    static func errorText(isDesignSystemEnabled: Bool = AppTheme.isStudyDesignSystemEnabled) -> UIColor {
+        guard !isDesignSystemEnabled else { return AppTheme.Palette.error }
+        let fallback = AppTheme.Palette.scheme(isDesignSystemEnabled: false).error
+        return UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return fallback.resolvedColor(with: traits)
+            }
+            return UIColor(red: 0.75, green: 0.13, blue: 0.13, alpha: 1)
+        }
+    }
+
+    /// Ensures filled primary buttons (e.g. Onboarding submit, MyPage login) maintain >= 4.5:1 contrast with white labels in OFF dark mode.
+    static func primaryButton(isDesignSystemEnabled: Bool = AppTheme.isStudyDesignSystemEnabled) -> (
+        foreground: UIColor,
+        background: UIColor
+    ) {
+        guard !isDesignSystemEnabled else {
+            return (AppTheme.Palette.onAccent, AppTheme.Palette.accent)
+        }
+        let fallback = AppTheme.Palette.scheme(isDesignSystemEnabled: false)
+        let background = UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor(red: 0.30, green: 0.29, blue: 0.78, alpha: 1)
+            }
+            return fallback.accent.resolvedColor(with: traits)
+        }
+        return (fallback.onAccent, background)
+    }
+
+    /// Ensures filled destructive buttons (e.g. MyPage logout) maintain >= 4.5:1 contrast with white labels in OFF mode.
+    static func destructiveButton(isDesignSystemEnabled: Bool = AppTheme.isStudyDesignSystemEnabled) -> (
+        foreground: UIColor,
+        background: UIColor
+    ) {
+        guard !isDesignSystemEnabled else {
+            return (AppTheme.Palette.onAccent, AppTheme.Palette.error)
+        }
+        let fallback = AppTheme.Palette.scheme(isDesignSystemEnabled: false).onAccent
+        let background = UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor(red: 0.72, green: 0.14, blue: 0.14, alpha: 1)
+            }
+            return UIColor(red: 0.76, green: 0.14, blue: 0.14, alpha: 1)
+        }
+        return (fallback, background)
+    }
+}
+
 @MainActor
 class SettingViewController: UIViewController, UICollectionViewDelegate {
     private enum Section: Hashable {
@@ -73,6 +136,12 @@ class SettingViewController: UIViewController, UICollectionViewDelegate {
         viewModel.cleanupBlockedPublisher.sink { [weak self] blocked in
             self?.updateCleanupAlert(blocked)
         }.store(in: &subscriptions)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self]) { (self: SettingViewController, _) in
+            guard let dataSource = self.dataSource else { return }
+            var snapshot = dataSource.snapshot()
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
     }
 
     private func updateCleanupAlert(_ blocked: Bool) {
@@ -177,11 +246,11 @@ class SettingViewController: UIViewController, UICollectionViewDelegate {
         view.addSubview(listView)
         listView.delegate = self
         let registration = UICollectionView.CellRegistration<UICollectionViewListCell, Row> { [weak self] cell, _, row in
-            cell.configurationUpdateHandler = { [weak self] cell, _ in
+            cell.configurationUpdateHandler = { [weak self] cell, state in
                 guard let cell = cell as? UICollectionViewListCell else { return }
-                self?.configure(cell, row: row)
+                self?.configure(cell, row: row, isHighlighted: state.isHighlighted)
             }
-            self?.configure(cell, row: row)
+            self?.configure(cell, row: row, isHighlighted: false)
         }
         dataSource = UICollectionViewDiffableDataSource<Section, Row>(collectionView: listView) { collection, indexPath, row in
             collection.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: row)
@@ -194,14 +263,23 @@ class SettingViewController: UIViewController, UICollectionViewDelegate {
         ])
     }
 
-    private func configure(_ cell: UICollectionViewListCell, row: Row) {
+    private func configure(_ cell: UICollectionViewListCell, row: Row, isHighlighted: Bool) {
         var content = row == .header ? UIListContentConfiguration.header() : UIListContentConfiguration.cell()
         content.textProperties.numberOfLines = 0
         content.secondaryTextProperties.numberOfLines = 0
-        content.textProperties.color = row == .header ? AppTheme.Palette.secondaryText : AppTheme.Palette.primaryText
-        content.secondaryTextProperties.color = AppTheme.Palette.secondaryText
+        content.textProperties.font = AppTheme.Typography.font(
+            row == .header ? .helper : .body,
+            compatibleWith: traitCollection
+        )
+        content.secondaryTextProperties.font = AppTheme.Typography.font(.helper, compatibleWith: traitCollection)
+        content.textProperties.color = row == .header
+            ? AccountPresentationColors.secondaryText()
+            : AppTheme.Palette.primaryText
+        content.secondaryTextProperties.color = AccountPresentationColors.secondaryText()
         var background = UIBackgroundConfiguration.listCell()
-        background.backgroundColor = row == .header ? .clear : AppTheme.Palette.surface
+        background.backgroundColor = row == .header
+            ? .clear
+            : (isHighlighted ? AppTheme.Palette.elevatedSurface : AppTheme.Palette.surface)
         cell.backgroundConfiguration = background
         cell.accessories = []
         switch row {
@@ -222,7 +300,7 @@ class SettingViewController: UIViewController, UICollectionViewDelegate {
             content.secondaryText = "로그인됨"
         case .logout, .retryLogout:
             content.text = row == .logout ? "로그아웃" : "로그아웃 다시 시도"
-            content.textProperties.color = AppTheme.Palette.error
+            content.textProperties.color = AccountPresentationColors.errorText()
         case .failure:
             if case .logoutFailure = viewModel.state {
                 content.text = "로그아웃하지 못했어요. 다시 시도해 주세요."
@@ -316,6 +394,7 @@ class SettingViewController: UIViewController, UICollectionViewDelegate {
         let navigation = UINavigationController(rootViewController: root)
         navigation.modalPresentationStyle = .fullScreen
         navigation.isModalInPresentation = true
+        navigation.navigationBar.tintColor = AppTheme.Palette.accent
         accountNavigation = navigation
         present(navigation, animated: true)
     }
