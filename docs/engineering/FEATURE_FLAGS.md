@@ -10,7 +10,7 @@ On 2026-10-23, the user explicitly selected default ON for study.list-api and st
 
 ## Design-system rollout
 
-`study.design-system` gates the sc-116 palette, card anatomy, Detail polish and light-only window as one feature. OFF uses the previous system palette/layout and OS appearance. ON uses the selected Figma green/cream design. It does not gate API requests or change Repository mode.
+`study.design-system` gates the Design System palette (v2.0 Cobalt + Cool Slate), card anatomy, Detail polish and light-only window as one feature. OFF uses the previous system palette/layout and OS appearance. ON uses the Design System v2.0 palette and layout. It does not gate API requests or change Repository mode.
 
 AppTheme creates the existing concrete DevelopmentSettingsStore and resolves the flag once per app process. This visual boundary deliberately keeps one immutable choice: a Debug toggle or Reset changes the next cold launch, not currently visible screens or a Repository-triggered root rebuild. The switch name includes the restart requirement. This avoids combining old/new palettes and layouts while the app runs, without adding a mutable global override, DI layer or theme framework. Release uses the same saved override / stage default as Debug; without an override, this Ready feature is ON. The settings UI and mutation methods remain Debug-only.
 

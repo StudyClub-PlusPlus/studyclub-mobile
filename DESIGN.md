@@ -2,7 +2,9 @@
 
 ## Brief
 
-When `study.design-system` is ON, the existing guest list uses readable, self-sizing cards with the team's Figma green/cream palette. The user selected the card hierarchy and light-only appearance for sc-116 on 2026-10-03 after research and independent development review. UIKit navigation, system fonts and the existing display/data contracts remain in place; no screenshot, illustration, or generated image stands in for interface elements.
+When `study.design-system` is ON, the app uses StudyClub Design System v2.0 (Cobalt `#5267D8` + Cool Slate surfaces, light-only appearance) with readable, self-sizing UIKit cards and Korean mobile-calibrated typography and layout tokens. UIKit navigation, system fonts (Dynamic Type via `UIFontMetrics`), and the existing display/data contracts remain in place; no screenshot, illustration, or generated image stands in for interface elements.
+
+이번 PR(#215)은 팔레트를 v2.0 Cobalt/Cool Slate로 전환하고 타이포·레이아웃 토큰을 정의하며, 화면별 타이포·여백 적용은 후속 PR(#217·#218·#219)에서 순차 반영한다.
 
 ## Rollout boundary
 
@@ -12,27 +14,24 @@ AppTheme resolves the flag through the existing concrete DevelopmentSettingsStor
 
 ## Design references
 
-- [Team Figma Color Scheme](https://www.figma.com/design/2K09lEbASPTPqpAlKuyjAt?node-id=54-40): cream canvas, white surface, dark text and green accents. These are source colors, not an approved iOS screen specification.
-- UIKit: preferred text styles, self-sizing cells, standard navigation and tab behavior, restrained borders and no default shadow.
-- Frozen FE source and Storybook are structural comparisons. Their indigo palette is not mixed into this selected Figma direction. Source versions, mapping and exclusions are recorded in [the sc-116 token map](docs/design/SC_116_TOKEN_MAP.md).
+- Web Design System v2.0 Single Source of Truth (`StudyClub-PlusPlus/studyclub-engineering`: `frontend/packages/design/tokens.css`, `typography.css`, `buttons.css`): Cobalt primary `#5267D8`, Cool Slate surfaces (`#FBFCFF` canvas, `#FFFFFF` raised card, `#F7F5FB` subtle surface), Cool Ink text hierarchy, semantic status pairs, and weight discipline (`400` / `500` / `600`). Full CSS-to-iOS mapping is recorded in [the Design System v2.0 token map](docs/design/DS_V2_TOKEN_MAP.md); the earlier v1.0 Figma green/cream record is preserved in [the sc-116 token map](docs/design/SC_116_TOKEN_MAP.md).
+- UIKit: Dynamic Type (`UIFontMetrics`), self-sizing cells, standard navigation and tab behavior, crisp 1px borders (`#E2E1E9`) and no default shadow.
 - With the design flag ON, app appearance is light-only, owned by the scene window before root creation. A dark OS setting should still produce light app screens and hosted modals; this needs native observation. Window appearance does not establish launch-screen behavior.
 
 ## Tokens
 
-Use the shared `AppTheme` source rather than one-off values. The selected values below are the ON palette; OFF returns the original dynamic UIKit colors.
+Use the shared `AppTheme` source (`AppTheme.Palette`, `AppTheme.Typography`, `AppTheme.Layout`, `AppTheme.Spacing`, `AppTheme.Radius`) rather than one-off values. The selected values below are the v2.0 ON tokens; OFF returns the original dynamic UIKit colors.
 
-- Canvas: Figma Light Bg `#FAF9F5`
-- Primary surface: Figma Surface `#FFFFFF`
-- Primary text: Figma Text/Body `#252522`
-- Secondary text: Figma Text/Subtle `#6B6A64`
-- Accent/action: Figma Dark Green `#596F22`
-- Pressed surface: Figma Light Green `#EFF6D8`, assigned this interaction role by the app
-- Border: Figma Border `#E5E3DC`, full opacity and one physical pixel for cards
-- Error accent: `systemRed`
-- Spacing scale: 4, 8, 12, 16, 20, 24, 32
-- Radius scale: 8 for small controls, 16 for cards
-- Type: UIKit preferred text styles only; titles use headline/title styles, metadata uses subheadline/caption
-- Shadow: none by default; surface and border establish hierarchy
+- Brand / Accent: Cobalt `#5267D8` (`accent`), hover `#485BCB` (`accentHover`), pressed `#4053BF` (`accentPressed`), dark `#344183` (`accentDark`, required for text/links over `elevatedSurface`/`accentTint` `#E9ECFF`), tint `#E9ECFF` (`accentTint`), limited Tangerine highlight `#FF805C` (`highlight`, never for status)
+- Surfaces: canvas `#FBFCFF` (`canvas`), raised card `#FFFFFF` (`surface`), subtle surface `#F7F5FB` (`subtleSurface`), disabled `#EFF0F5` (`disabledSurface`), pressed card highlight `#E9ECFF` (`elevatedSurface`)
+- Text hierarchy: primary `#282A43` (`primaryText`), secondary `#626476` (`secondaryText`), muted `#6C6D7F` (`mutedText`), placeholder `#717384` (`placeholderText`), tertiary `#9798A8` (`tertiaryText`, decorative/disabled-only — `2.85:1` contrast, not for essential body or timestamp copy), disabled `#77798A` (`disabledText`)
+- Borders: default `#E2E1E9` (`border`, full opacity and 1 physical pixel for cards), strong `#8D90A3` (`borderStrong`), interactive `#7A8BD8` (`borderInteractive`), secondary button `#CBCFE5` (`secondaryButtonBorder`)
+- Semantic status pairs (`AppTheme.Palette.Tone` background / foreground): `success` (`#E6F4EC` / `#357553`), `warning` (`#FFF1D8` / `#8A5D18`), `danger` (`#FCE9E6` / `#A94740`, `error` maps to `danger.foreground`), `info` (`#E4F0F5` / `#356F86`), `neutral` (`#F0EFF4` / `#696A7C`)
+- Spacing scale (`AppTheme.Spacing`): `4, 8, 12, 16, 20, 24, 32`
+- Layout density (`AppTheme.Layout`): `screenHorizontal = 16`, `cardPadding = 16`, `sectionGap = 16`, `controlHeight = 48` (minimum height `minHeight`), `compactControlHeight = 44` (minimum height `minHeight`, >=44pt HIG tap target — allow controls/rows to expand with Dynamic Type), `readableMaxWidth = 560`
+- Radius scale (`AppTheme.Radius`): `control = 8`, `button = 10` (for `48pt` mobile buttons), `card = 16`, `modal = 20`, `pill = 9999` (with `capsule(forHeight:)`)
+- Type (`AppTheme.Typography`): Korean mobile-calibrated roles scaled via `UIFontMetrics`, strictly weights `400` (Regular), `500` (Medium), `600` (Semibold): `detailTitle` (`22pt` Semibold / `.title2`), `pageHeading` (`20pt` Semibold / `.title3`), `sectionTitle` & `cardTitle` (`16pt` Semibold / `.headline`), `body` (`15pt` Regular / `.subheadline`), `bodySmall` / `summary` (`14pt` Regular / `.footnote`), `helper` (`13pt` Regular / `.footnote`), `caption` (`12pt` Regular / `.caption1`), `meta` (`12pt` Medium / `.caption1`), `buttonLabel` (`15pt` Semibold / `.subheadline`), plus `attributedProse(...)` (~1.5x line height with `5pt` scaled `lineSpacing` and `.hangulWordPriority`).
+- Shadow: none by default; surface contrast and 1px border establish hierarchy
 
 ## Main anatomy
 
@@ -121,7 +120,7 @@ Check safe areas, card alignment, long Korean title/metadata wrapping, empty sum
 - 회원은 확인된 닉네임과 “로그인됨”을 계정 그룹에 표시한다. 이름 행은 이동 표시·아바타·편집 동작이 없다. “로그아웃”은 제목이 없는 별도 행동 그룹이다.
 - 로그아웃 실패는 회원 정보를 유지한다. 별도 행동 그룹에 실패 설명과 “로그아웃 다시 시도”를 표시한다. 로그아웃 확인은 네이티브 알림의 취소·파괴적 로그아웃 동작을 유지한다.
 - 행은 내용에 맞춰 높이가 늘어나며 이름과 상태 문구는 여러 줄을 허용한다. section과 행은 안정적인 diffable 식별자를 사용한다. 선택은 현재 식별자로 처리하고 실행 전에 인증 플래그와 허용 동작을 다시 확인한다.
-- 디자인 플래그 ON은 기존 AppTheme의 cream 배경·흰 그룹·green 강조를 사용한다. OFF는 시스템 light/dark 색상을 따른다. 네이티브 목록·진행 표시·알림을 재사용한다.
+- 디자인 플래그 ON은 AppTheme의 Cool Slate 배경(`#FBFCFF`)·흰 그룹(`#FFFFFF`)·Cobalt(`#5267D8`) 강조를 사용한다. OFF는 시스템 light/dark 색상을 따른다. 네이티브 목록·진행 표시·알림을 재사용한다.
 
 설정 화면은 로그인·다시 확인·로그아웃 콜백을 `SettingAccountViewModel`에 연결한다. 플래그가 켜져 있고 사용자가 로그인을 누르면 기존 로그인 화면을 전체 화면 모달로 연다. 가입이 필요하면 같은 내비게이션의 루트를 기존 가입 화면으로 바꾼다. 완료된 회원은 모달을 닫고 닉네임만 표시한다. 확인된 무효 세션은 비회원이며 로그인 화면을 자동으로 열지 않는다. Real과 Release는 약관 본문이 현재 약관임이 확정되지 않으면 동의 스위치와 가입 제출을 막는다. Debug Mock 구성만 테스트 동의와 제출을 허용하며 로그인·가입 화면에서 실제 Google 계정·서버·법적 승인을 사용하지 않는다고 짧게 안내한다. 약관 원문은 보존한다. `auth.google-login`은 InProgress/OFF다. 실제 OAuth·서버 설정이 없으면 Real 인증은 시작되지 않는다.
 
@@ -135,7 +134,7 @@ Debug-only SwiftUI modal hosted by UIHostingController, with its own NavigationS
 
 `OnboardingViewController`는 로그인 플래그 ON에서 신규 회원 분기에 연결된 UIKit 화면이다. 닉네임·시간대·동의를 하나의 스크롤 폼에 표시한다. AppTheme 색상과 간격, 최대 560pt 읽기 폭, 키보드 위 스크롤 영역을 사용한다. 입력·주요 버튼은 최소 50pt, 문서 버튼은 최소 44pt다.
 
-승인된 B 방향에 따라 닉네임과 시간대를 하나의 테두리 그룹에 두고 구분선으로 나눈다. 필수 동의와 선택 동의는 제목과 그룹을 각각 가진다. 각 동의는 줄바꿈하는 문구와 네이티브 UISwitch로 표시하며 문서 버튼은 해당 행 아래의 독립된 동작이다. 행 높이는 문구에 맞춰 늘어난다. 닉네임 오류는 입력 바로 아래에 기호와 설명으로 표시한다. 폼 끝의 상태 영역은 처리·재확인·실패 설명을 표시하고, 내용이 없으면 접힌다. 글꼴은 preferred text style, 색상은 기존 AppTheme ON의 green/cream과 OFF의 동적 시스템 색상을 사용한다. 시간대 목록도 같은 표면·문구·선택 색상을 사용한다.
+승인된 B 방향에 따라 닉네임과 시간대를 하나의 테두리 그룹에 두고 구분선으로 나눈다. 필수 동의와 선택 동의는 제목과 그룹을 각각 가진다. 각 동의는 줄바꿈하는 문구와 네이티브 UISwitch로 표시하며 문서 버튼은 해당 행 아래의 독립된 동작이다. 행 높이는 문구에 맞춰 늘어난다. 닉네임 오류는 입력 바로 아래에 기호와 설명으로 표시한다. 폼 끝의 상태 영역은 처리·재확인·실패 설명을 표시하고, 내용이 없으면 접힌다. 글꼴은 preferred text style, 색상은 AppTheme ON의 Cobalt/Cool Slate와 OFF의 동적 시스템 색상을 사용한다. 시간대 목록도 같은 표면·문구·선택 색상을 사용한다.
 
 - 추천 닉네임은 하드코딩한 `스터디친구`다. 시간대는 유효한 기기 IANA 식별자를 사용하고 유효하지 않으면 `Etc/UTC`로 표시한다. 시간대 목록은 안정적인 식별자로 선택한다.
 - 필수 연령·이용약관·개인정보 동의와 선택 마케팅 동의는 모두 OFF로 시작한다. 필수 항목과 공백이 아닌 닉네임이 있어야 제출할 수 있다. 닉네임에 정규식·길이 제한·자동 공백 제거를 적용하지 않는다. 입력 중 한글 조합을 다시 대입하지 않는다.
