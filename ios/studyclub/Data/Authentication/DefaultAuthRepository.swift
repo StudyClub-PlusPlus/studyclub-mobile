@@ -20,6 +20,88 @@ actor DefaultAuthRepository: AuthRepository {
         var phase: Phase
     }
 
+    private enum SessionRejection: Error {
+        case unauthorized
+    }
+
+    private enum LogoutTokenCapture {
+        case token(String)
+        case absent
+        case readFailed
+    }
+
+    private struct RefreshKey: Hashable {
+        let epoch: Int
+        let refreshToken: String
+    }
+
+    private final class FlightCancellationState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var activeWaiters: Set<UUID> = []
+        private var cancelledWaiters: Set<UUID> = []
+
+        var hasActiveWaiters: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !activeWaiters.isEmpty
+        }
+
+        func add(_ waiterID: UUID) {
+            lock.lock()
+            activeWaiters.insert(waiterID)
+            lock.unlock()
+        }
+
+        func cancel(_ waiterID: UUID) {
+            lock.lock()
+            activeWaiters.remove(waiterID)
+            cancelledWaiters.insert(waiterID)
+            lock.unlock()
+        }
+
+        func isActive(_ waiterID: UUID) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !cancelledWaiters.contains(waiterID) && activeWaiters.contains(waiterID)
+        }
+    }
+
+    private final class WaiterCancellationSignal: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var flightState: FlightCancellationState?
+        private let id: UUID
+
+        init(id: UUID) { self.id = id }
+
+        func attach(to state: FlightCancellationState) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !cancelled else { return false }
+            flightState = state
+            state.add(id)
+            return true
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let state = flightState
+            lock.unlock()
+            state?.cancel(id)
+        }
+    }
+
+    private struct RefreshFlight {
+        let id: UUID
+        let epoch: Int
+        let refreshToken: String
+        let isStoredSession: Bool
+        let task: Task<Void, Never>
+        let cancellationState: FlightCancellationState
+        var waiters: [UUID: CheckedContinuation<(accessToken: String, generation: Int), Error>] = [:]
+    }
+
     private let api: any AuthRemoteAPI
     private let google: any GoogleAuthorizationProviding
     private let apple: any AppleAuthorizationProviding
@@ -29,6 +111,16 @@ actor DefaultAuthRepository: AuthRepository {
     private var epoch: Int { invalidation.current }
     private var pending: PendingSignup?
     private var credentialRecovery: (write: PendingCredentialWrite, epoch: Int)?
+    private var inFlightRefreshes: [RefreshKey: RefreshFlight] = [:]
+    private var accessGeneration = 0
+
+    /// Exposed internally for deterministic single-flight concurrency tests.
+    var activeRefreshWaiterCount: Int {
+        inFlightRefreshes.values.reduce(0) { $0 + $1.waiters.count }
+    }
+
+    /// Exposed internally for deterministic single-flight concurrency tests.
+    var activeRefreshFlightCount: Int { inFlightRefreshes.count }
 
     init() {
         self.init(
@@ -75,6 +167,7 @@ actor DefaultAuthRepository: AuthRepository {
         _ request: @Sendable (String) async throws -> Value
     ) async throws -> Value {
         let epoch = try begin()
+        let initialGeneration = accessGeneration
         let tokens: AuthTokens
         do {
             guard let stored = try store.load() else { throw AuthError.authenticationInvalid }
@@ -86,10 +179,17 @@ actor DefaultAuthRepository: AuthRepository {
             throw AuthError.unavailable
         }
         do {
-            let result = try await authorized(tokens, epoch: epoch, request)
+            let result = try await authorized(
+                tokens,
+                epoch: epoch,
+                initialGeneration: initialGeneration,
+                allowsStoredReuse: true,
+                request
+            )
             try ensureCurrent(epoch)
-            if result.tokens != tokens { try saveCredentials(result.tokens, epoch: epoch) }
             return result.value
+        } catch SessionRejection.unauthorized {
+            throw AuthError.authenticationInvalid
         } catch AuthRemoteError.unauthorized {
             try ensureCurrent(epoch)
             try deleteStoredSession()
@@ -101,6 +201,7 @@ actor DefaultAuthRepository: AuthRepository {
 
     func restoreSession() async throws -> Member? {
         let epoch = try begin()
+        let initialGeneration = accessGeneration
         let stored: AuthTokens
         do {
             guard let tokens = try store.load() else { return nil }
@@ -115,7 +216,12 @@ actor DefaultAuthRepository: AuthRepository {
 
         do {
             try stored.validate()
-            let result = try await authorized(stored, epoch: epoch) {
+            let result = try await authorized(
+                stored,
+                epoch: epoch,
+                initialGeneration: initialGeneration,
+                allowsStoredReuse: true
+            ) {
                 try await self.api.fetchAccount(accessToken: $0)
             }
             guard let member = try result.value.toMember() else {
@@ -123,10 +229,9 @@ actor DefaultAuthRepository: AuthRepository {
                 try deleteStoredSession()
                 return nil
             }
-            if result.tokens != stored {
-                try saveCredentials(result.tokens, epoch: epoch)
-            }
             return member
+        } catch SessionRejection.unauthorized {
+            return nil
         } catch let error as AuthRemoteError {
             switch error {
             case .unauthorized:
@@ -188,7 +293,7 @@ actor DefaultAuthRepository: AuthRepository {
 
         pending?.phase = .submitting
         do {
-            let result = try await authorized(signup.tokens, epoch: epoch) {
+            let result = try await authorized(signup.tokens, epoch: epoch, initialGeneration: accessGeneration) {
                 try await self.api.completeOnboarding(accessToken: $0, registration: registration)
             }
             guard let member = try result.value.toMember(expectedID: signup.accountID) else {
@@ -227,7 +332,7 @@ actor DefaultAuthRepository: AuthRepository {
 
         pending?.phase = .checking
         do {
-            let result = try await authorized(signup.tokens, epoch: epoch) {
+            let result = try await authorized(signup.tokens, epoch: epoch, initialGeneration: accessGeneration) {
                 try await self.api.fetchAccount(accessToken: $0)
             }
             if let member = try result.value.toMember(expectedID: signup.accountID) {
@@ -258,18 +363,41 @@ actor DefaultAuthRepository: AuthRepository {
     }
 
     private func finishInvalidation(_ epoch: Int) throws {
+        cancelStaleRefreshIfNeeded()
         if epoch == self.epoch { pending = nil }
         if let recovery = credentialRecovery, recovery.epoch < epoch { try recoverCredentials() }
     }
 
     func logout() async throws {
         _ = try begin()
+        let capture: LogoutTokenCapture
+        do {
+            if let stored = try store.load() {
+                if let token = Self.normalized(stored.refreshToken) {
+                    capture = .token(token)
+                } else {
+                    capture = .absent
+                }
+            } else if let pendingToken = Self.normalized(pending?.tokens.refreshToken) {
+                capture = .token(pendingToken)
+            } else {
+                capture = .absent
+            }
+        } catch {
+            // Keychain read failed (e.g. corrupted or locked): never fall back to pending,
+            // skip remote revocation, and still proceed with local invalidation and deletion.
+            capture = .readFailed
+        }
         // No suspension point from here on: invalidation and deletion happen together.
         invalidate()
         do {
             try store.delete()
         } catch {
             throw AuthError.logoutFailed
+        }
+        if case let .token(refreshToken) = capture {
+            // Local deletion already succeeded; server revocation is best-effort.
+            try? await api.logout(refreshToken: refreshToken)
         }
     }
 
@@ -289,7 +417,20 @@ actor DefaultAuthRepository: AuthRepository {
     private func invalidate() -> Int {
         let epoch = invalidation.advance()
         pending = nil
+        accessGeneration += 1
+        cancelStaleRefreshIfNeeded()
         return epoch
+    }
+
+    private func cancelStaleRefreshIfNeeded() {
+        let staleKeys = inFlightRefreshes.keys.filter { $0.epoch != epoch }
+        for key in staleKeys {
+            guard let flight = inFlightRefreshes.removeValue(forKey: key) else { continue }
+            flight.task.cancel()
+            for continuation in flight.waiters.values {
+                continuation.resume(throwing: CancellationError())
+            }
+        }
     }
 
     private func ensureCurrent(_ epoch: Int) throws {
@@ -318,23 +459,234 @@ actor DefaultAuthRepository: AuthRepository {
     }
 
     /// Calls the server with the access token. A 401 means the request had no effect, so it
-    /// refreshes the access token once and repeats the call.
+    /// refreshes the access token once and repeats the call. Concurrent 401s for the same epoch
+    /// and refresh token coalesce onto a single in-flight refresh request, persisted once per
+    /// refresh generation so superseded retries cannot overwrite or delete newer credentials.
     private func authorized<T>(
         _ tokens: AuthTokens,
         epoch: Int,
+        initialGeneration: Int,
+        allowsStoredReuse: Bool = false,
         _ request: (String) async throws -> T
     ) async throws -> (value: T, tokens: AuthTokens) {
         do {
             let value = try await guarded(epoch) { try await request(tokens.accessToken) }
             return (value, tokens)
         } catch AuthRemoteError.unauthorized {
-            let accessToken = try await guarded(epoch) {
-                try await api.refresh(refreshToken: tokens.refreshToken)
-            }
-            let refreshed = AuthTokens(accessToken: accessToken, refreshToken: tokens.refreshToken)
+            let refresh = try await refreshAccessToken(
+                for: tokens,
+                epoch: epoch,
+                attemptGeneration: initialGeneration,
+                allowsStoredReuse: allowsStoredReuse
+            )
+            let refreshed = AuthTokens(accessToken: refresh.accessToken, refreshToken: tokens.refreshToken)
             try refreshed.validate()
-            let value = try await guarded(epoch) { try await request(accessToken) }
-            return (value, refreshed)
+            do {
+                let value = try await guarded(epoch) { try await request(refresh.accessToken) }
+                return (value, refreshed)
+            } catch AuthRemoteError.unauthorized {
+                if allowsStoredReuse {
+                    try ensureCurrent(epoch)
+                    // Only reject the session if no newer access token generation superseded this retry.
+                    guard refresh.generation == accessGeneration else {
+                        throw CancellationError()
+                    }
+                }
+                throw AuthRemoteError.unauthorized
+            }
+        }
+    }
+
+    private func refreshAccessToken(
+        for tokens: AuthTokens,
+        epoch: Int,
+        attemptGeneration: Int,
+        allowsStoredReuse: Bool
+    ) async throws -> (accessToken: String, generation: Int) {
+        try ensureCurrent(epoch)
+        if let reused = reuseStoredToken(
+            for: tokens,
+            attemptGeneration: attemptGeneration,
+            allowsStoredReuse: allowsStoredReuse
+        ) {
+            return reused
+        }
+
+        let waiterID = UUID()
+        let key = RefreshKey(epoch: epoch, refreshToken: tokens.refreshToken)
+        let signal = WaiterCancellationSignal(id: waiterID)
+        let outcome: (accessToken: String, generation: Int)
+        do {
+            outcome = try await withTaskCancellationHandler {
+                try await startOrJoinRefresh(
+                    waiterID: waiterID,
+                    signal: signal,
+                    key: key,
+                    tokens: tokens,
+                    attemptGeneration: attemptGeneration,
+                    allowsStoredReuse: allowsStoredReuse
+                )
+            } onCancel: {
+                signal.cancel()
+                Task { [weak self] in await self?.cancelRefreshWaiter(waiterID, key: key) }
+            }
+        } catch is SessionRejection {
+            throw SessionRejection.unauthorized
+        } catch let error as AuthError where error == .unavailable || error == .featureUnavailable {
+            throw error
+        } catch {
+            try ensureCurrent(epoch)
+            throw error
+        }
+
+        try ensureCurrent(epoch)
+        return outcome
+    }
+
+    private func reuseStoredToken(
+        for tokens: AuthTokens,
+        attemptGeneration: Int,
+        allowsStoredReuse: Bool
+    ) -> (accessToken: String, generation: Int)? {
+        guard allowsStoredReuse, attemptGeneration != accessGeneration else { return nil }
+        guard let stored = try? store.load(),
+              stored.refreshToken == tokens.refreshToken,
+              stored.accessToken != tokens.accessToken,
+              (try? stored.validate()) != nil else {
+            return nil
+        }
+        return (stored.accessToken, accessGeneration)
+    }
+
+    private func startOrJoinRefresh(
+        waiterID: UUID,
+        signal: WaiterCancellationSignal,
+        key: RefreshKey,
+        tokens: AuthTokens,
+        attemptGeneration: Int,
+        allowsStoredReuse: Bool
+    ) async throws -> (accessToken: String, generation: Int) {
+        try await withCheckedThrowingContinuation { continuation in
+            do {
+                try ensureCurrent(key.epoch)
+            } catch {
+                continuation.resume(throwing: error)
+                return
+            }
+            if let reused = reuseStoredToken(
+                for: tokens,
+                attemptGeneration: attemptGeneration,
+                allowsStoredReuse: allowsStoredReuse
+            ) {
+                continuation.resume(returning: reused)
+                return
+            }
+            if var existing = inFlightRefreshes[key] {
+                guard signal.attach(to: existing.cancellationState) else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                existing.waiters[waiterID] = continuation
+                inFlightRefreshes[key] = existing
+                return
+            }
+
+            let cancellationState = FlightCancellationState()
+            guard signal.attach(to: cancellationState) else {
+                continuation.resume(throwing: CancellationError())
+                return
+            }
+
+            let flightID = UUID()
+            let refreshToken = key.refreshToken
+            let task = Task<Void, Never> { [weak self, api] in
+                let result: Result<String, Error>
+                do {
+                    try Task.checkCancellation()
+                    let accessToken = try await api.refresh(refreshToken: refreshToken)
+                    result = .success(accessToken)
+                } catch {
+                    result = .failure(error)
+                }
+                await self?.finishRefreshFlight(key: key, id: flightID, result: result)
+            }
+            inFlightRefreshes[key] = RefreshFlight(
+                id: flightID,
+                epoch: key.epoch,
+                refreshToken: refreshToken,
+                isStoredSession: allowsStoredReuse,
+                task: task,
+                cancellationState: cancellationState,
+                waiters: [waiterID: continuation]
+            )
+        }
+    }
+
+    private func cancelRefreshWaiter(_ waiterID: UUID, key: RefreshKey) {
+        guard var flight = inFlightRefreshes[key],
+              let continuation = flight.waiters.removeValue(forKey: waiterID) else { return }
+        // Keep the underlying refresh task alive until completion so a newly arriving
+        // request for the same (epoch, refreshToken) still coalesces instead of duplicating.
+        inFlightRefreshes[key] = flight
+        continuation.resume(throwing: CancellationError())
+    }
+
+    private func finishRefreshFlight(key: RefreshKey, id flightID: UUID, result: Result<String, Error>) {
+        guard let flight = inFlightRefreshes[key], flight.id == flightID else { return }
+        inFlightRefreshes[key] = nil
+        let waiters = flight.waiters
+        guard !waiters.isEmpty else { return }
+        let failAll: (Error) -> Void = { error in waiters.values.forEach { $0.resume(throwing: error) } }
+
+        guard flight.epoch == epoch else {
+            failAll(CancellationError())
+            return
+        }
+        guard isFeatureEnabled() else {
+            invalidate()
+            failAll(AuthError.featureUnavailable)
+            return
+        }
+        guard flight.cancellationState.hasActiveWaiters else {
+            failAll(CancellationError())
+            return
+        }
+
+        switch result {
+        case let .success(accessToken):
+            let refreshed = AuthTokens(accessToken: accessToken, refreshToken: flight.refreshToken)
+            do {
+                try refreshed.validate()
+                if flight.isStoredSession {
+                    try saveCredentials(
+                        refreshed,
+                        epoch: flight.epoch,
+                        isStillActive: { flight.cancellationState.hasActiveWaiters }
+                    )
+                }
+            } catch {
+                failAll(error)
+                return
+            }
+            let generation = accessGeneration
+            for (waiterID, continuation) in waiters {
+                if flight.cancellationState.isActive(waiterID) {
+                    continuation.resume(returning: (accessToken: accessToken, generation: generation))
+                } else {
+                    continuation.resume(throwing: CancellationError())
+                }
+            }
+        case let .failure(error):
+            if flight.isStoredSession, let remoteError = error as? AuthRemoteError, remoteError == .unauthorized {
+                do {
+                    try deleteStoredSession()
+                    failAll(SessionRejection.unauthorized)
+                } catch {
+                    failAll(error)
+                }
+                return
+            }
+            failAll(error)
         }
     }
 
@@ -353,23 +705,33 @@ actor DefaultAuthRepository: AuthRepository {
         pending = nil
     }
 
-    private func saveCredentials(_ tokens: AuthTokens, epoch: Int) throws {
+    private func saveCredentials(
+        _ tokens: AuthTokens,
+        epoch: Int,
+        isStillActive: () -> Bool = { true }
+    ) throws {
         try ensureCurrent(epoch)
+        guard isStillActive() else { throw CancellationError() }
         let write: PendingCredentialWrite
         do { write = try store.save(tokens) }
         catch { throw AuthError.unavailable }
         credentialRecovery = (write, epoch)
         do {
             try ensureCurrent(epoch)
+            guard isStillActive() else { throw CancellationError() }
             do { try store.commit(write) }
             catch { throw AuthError.unavailable }
             try ensureCurrent(epoch)
+            // Roll back only if waiter cancellation was observed before cleanup/finalization;
+            // once `discard` succeeds, commit credentials and `accessGeneration` atomically.
+            guard isStillActive() else { throw CancellationError() }
             // Cleanup is not the commit: a failed cleanup does not revoke a valid session.
             try? store.discard(write)
             try invalidation.complete(epoch) {
                 try Task.checkCancellation()
                 guard isFeatureEnabled() else { throw AuthError.featureUnavailable }
                 credentialRecovery = nil
+                accessGeneration += 1
             }
         } catch {
             if error as? AuthError == .featureUnavailable { invalidate() }

@@ -53,6 +53,7 @@ final class Locked<Value>: @unchecked Sendable {
 final class FakeAuthAPI: AuthRemoteAPI, @unchecked Sendable {
     var onSocialLogin: @Sendable (String) async throws -> AuthSessionDTO = { _ in throw AuthRemoteError.server }
     var onRefresh: @Sendable (String) async throws -> String = { _ in throw AuthRemoteError.server }
+    var onLogout: @Sendable (String) async throws -> Void = { _ in throw AuthRemoteError.server }
     var onFetchAccount: @Sendable (String) async throws -> AccountDTO = { _ in throw AuthRemoteError.server }
     var onOnboarding: @Sendable (String, MemberRegistration) async throws -> AccountDTO = { _, _ in
         throw AuthRemoteError.server
@@ -70,6 +71,11 @@ final class FakeAuthAPI: AuthRemoteAPI, @unchecked Sendable {
     func refresh(refreshToken: String) async throws -> String {
         calls.mutate { $0.append("refresh") }
         return try await onRefresh(refreshToken)
+    }
+
+    func logout(refreshToken: String) async throws {
+        calls.mutate { $0.append("logout") }
+        try await onLogout(refreshToken)
     }
 
     func fetchAccount(accessToken: String) async throws -> AccountDTO {
@@ -107,6 +113,7 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
         var previous: AuthTokens?
         var pending: (write: PendingCredentialWrite, tokens: AuthTokens)?
         var saveCount = 0
+        var deleteCount = 0
     }
 
     private let state: Locked<State>
@@ -118,6 +125,7 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
 
     var tokens: AuthTokens? { state.read { $0.tokens } }
     var saveCount: Int { state.read { $0.saveCount } }
+    var deleteCount: Int { state.read { $0.deleteCount } }
     var hasPendingWrite: Bool { state.read { $0.pending != nil } }
     func failLoad(with error: CredentialStoreError?) { state.mutate { $0.loadError = error } }
     func failSave(with error: CredentialStoreError?) { state.mutate { $0.saveError = error } }
@@ -178,6 +186,7 @@ final class FakeCredentialStore: CredentialStore, @unchecked Sendable {
 
     func delete() throws {
         try state.mutate { state in
+            state.deleteCount += 1
             if let error = state.deleteError { throw error }
             state.tokens = nil
             state.pending = nil

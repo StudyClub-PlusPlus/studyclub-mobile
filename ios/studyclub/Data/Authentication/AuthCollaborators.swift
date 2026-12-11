@@ -44,6 +44,7 @@ protocol AuthRemoteAPI: Sendable {
     func socialLogin(_ authorization: SocialAuthorization) async throws -> AuthSessionDTO
     /// Returns the new access token.
     func refresh(refreshToken: String) async throws -> String
+    func logout(refreshToken: String) async throws
     func fetchAccount(accessToken: String) async throws -> AccountDTO
     func completeOnboarding(accessToken: String, registration: MemberRegistration) async throws -> AccountDTO
 }
