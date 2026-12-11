@@ -126,7 +126,7 @@ final class AuthAndMyPageDensityTests: XCTestCase {
         let viewModel = OnboardingViewModel(
             deviceTimeZone: "Asia/Seoul",
             allowsConsentAndSubmit: true,
-            timeZoneCatalog: TimeZoneCatalog(policy: .regionalIANA)
+            timeZoneCatalog: .default
         )
         let controller = OnboardingViewController(viewModel: viewModel)
         window.rootViewController = controller
@@ -242,7 +242,7 @@ final class AuthAndMyPageDensityTests: XCTestCase {
         let width: CGFloat = 375
         let window = makeHostWindow(width: width, height: 812)
         let controller = TimeZoneViewController(
-            zones: ["Asia/Seoul", "UTC"],
+            zones: ["Asia/Seoul", "America/Los_Angeles"],
             selected: "Asia/Seoul",
             onSelect: { _ in }
         )

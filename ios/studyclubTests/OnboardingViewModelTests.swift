@@ -3,14 +3,27 @@ import XCTest
 
 @MainActor
 final class OnboardingViewModelTests: XCTestCase {
-    func testRegionalIANACatalogIncludesExpectedRegionsAndUTCAndExcludesDisallowedIdentifiers() {
-        let overlong = "America/" + String(repeating: "a", count: 57)
-        XCTAssertEqual(overlong.count, 65)
-        let exactLimit = "America/" + String(repeating: "b", count: 56)
-        XCTAssertEqual(exactLimit.count, 64)
+    func testDefaultCatalogUsesFourZoneWhitelistAndRejectsUTCAndOtherZones() {
+        let expected = [
+            "America/Los_Angeles",
+            "America/New_York",
+            "America/Vancouver",
+            "Asia/Seoul",
+        ]
+        XCTAssertEqual(TimeZoneCatalog.serverSupportedIdentifiers, expected)
+        XCTAssertEqual(TimeZoneCatalog.default.identifiers, expected)
+        XCTAssertEqual(TimeZoneCatalog().identifiers, expected)
 
-        let syntheticKnown = TimeZone.knownTimeZoneIdentifiers + [
+        for allowed in expected {
+            XCTAssertTrue(TimeZoneCatalog.default.contains(allowed))
+            XCTAssertEqual(TimeZoneCatalog.default.acceptedIdentifier(for: allowed), allowed)
+            XCTAssertEqual(TimeZoneCatalog.default.acceptedIdentifier(for: "  \(allowed)\n"), allowed)
+        }
+
+        let rejected = [
+            "UTC",
             "Etc/UTC",
+            "GMT",
             "Etc/GMT",
             "Etc/GMT+0",
             "Etc/GMT-0",
@@ -19,119 +32,59 @@ final class OnboardingViewModelTests: XCTestCase {
             "Etc/UCT",
             "Etc/Universal",
             "Etc/Zulu",
-            "GMT",
-            "GMT+9",
-            "GMT-5",
-            "CET",
-            "EET",
-            "MET",
-            "WET",
+            "UCT",
+            "Universal",
+            "Zulu",
+            "Asia/Tokyo",
+            "Europe/London",
             "PST8PDT",
-            "EST5EDT",
-            "CST6CDT",
-            "MST7MDT",
-            "EST",
-            "MST",
-            "HST",
             "SystemV/EST5EDT",
-            "SystemV/PST8PDT",
-            overlong,
-            exactLimit,
-            "/LeadingSlash",
-            "TrailingSlash/",
-            "Empty//Segment",
+            "asia/seoul",
+            "",
+            "   ",
         ]
-
-        let catalog = TimeZoneCatalog(policy: .regionalIANA, knownIdentifiers: syntheticKnown)
-
-        for allowed in ["UTC", "Asia/Seoul", "America/Los_Angeles", "Asia/Tokyo", "Europe/London", "America/Argentina/Buenos_Aires", exactLimit] {
-            XCTAssertTrue(catalog.identifiers.contains(allowed), "Expected \(allowed) to be included")
+        for identifier in rejected {
+            XCTAssertFalse(TimeZoneCatalog.default.contains(identifier), "Expected \(identifier) to be rejected")
+            XCTAssertNil(TimeZoneCatalog.default.acceptedIdentifier(for: identifier), "Expected \(identifier) to return nil")
         }
 
-        for excluded in [
+        let custom = TimeZoneCatalog(identifiers: ["Asia/Tokyo", " Asia/Seoul ", "Asia/Seoul", " "])
+        XCTAssertEqual(custom.identifiers, ["Asia/Seoul", "Asia/Tokyo"])
+        XCTAssertEqual(custom.acceptedIdentifier(for: "Asia/Tokyo"), "Asia/Tokyo")
+        XCTAssertNil(custom.acceptedIdentifier(for: "UTC"))
+    }
+
+    func testUnsupportedDeviceTimeZonesStartUnselectedAndBlockSubmit() {
+        let unsupportedZones = [
+            "Asia/Tokyo",
+            "UTC",
             "Etc/UTC",
-            "Etc/GMT",
-            "Etc/GMT+0",
-            "Etc/GMT-0",
-            "Etc/GMT+9",
-            "Etc/GMT-9",
-            "Etc/UCT",
-            "Etc/Universal",
-            "Etc/Zulu",
             "GMT",
-            "GMT+9",
-            "GMT-5",
-            "CET",
-            "EET",
-            "MET",
-            "WET",
+            "Etc/GMT+9",
+            "Europe/London",
             "PST8PDT",
-            "EST5EDT",
-            "CST6CDT",
-            "MST7MDT",
-            "EST",
-            "MST",
-            "HST",
-            "SystemV/EST5EDT",
-            "SystemV/PST8PDT",
-            overlong,
-            "/LeadingSlash",
-            "TrailingSlash/",
-            "Empty//Segment",
-        ] {
-            XCTAssertFalse(catalog.identifiers.contains(excluded), "Expected \(excluded) to be excluded")
-        }
-        XCTAssertFalse(catalog.contains(overlong))
-        XCTAssertTrue(catalog.identifiers.allSatisfy { $0.count <= TimeZoneCatalog.maxIdentifierLength })
-    }
-
-    func testDefaultSystemKnownTimeZonesContainUTCAndExcludeGMTAndEtc() {
-        let catalog = TimeZoneCatalog(policy: .regionalIANA)
-        XCTAssertTrue(catalog.identifiers.contains("UTC"))
-        XCTAssertTrue(catalog.identifiers.contains("Asia/Seoul"))
-        XCTAssertTrue(catalog.identifiers.contains("Asia/Tokyo"))
-        XCTAssertFalse(catalog.identifiers.contains("GMT"))
-        XCTAssertFalse(catalog.identifiers.contains("Etc/UTC"))
-        XCTAssertNotNil(TimeZone(identifier: "UTC")?.localizedName(for: .standard, locale: .current))
-    }
-
-    func testUTCAliasNormalizationAndNonAliasEtcGMTPlus9() {
-        let aliases = [
-            "Etc/UTC", "GMT", "Etc/GMT", "Etc/GMT+0", "Etc/GMT-0",
-            "Etc/UCT", "Etc/Universal", "Etc/Zulu", "UTC", "UCT", "Universal", "Zulu",
+            "",
         ]
-        for alias in aliases {
-            XCTAssertEqual(TimeZoneCatalog.normalizedUTCAlias(for: alias), "UTC", "Expected \(alias) to normalize to UTC")
-            XCTAssertEqual(TimeZoneCatalog.normalize(alias), "UTC")
+
+        for deviceZone in unsupportedZones {
+            let viewModel = OnboardingViewModel(
+                deviceTimeZone: deviceZone,
+                allowsConsentAndSubmit: true
+            )
+            XCTAssertEqual(viewModel.input.timeZone, "", "Expected \(deviceZone) to start unselected")
+            XCTAssertFalse(viewModel.hasValidTimeZone)
+            XCTAssertEqual(viewModel.timeZoneError, "지원되는 시간대를 선택해 주세요.")
+            XCTAssertFalse(viewModel.canSubmit)
+
+            viewModel.updateConsents(age: true, terms: true, privacy: true, marketing: false)
+            XCTAssertFalse(viewModel.canSubmit)
+            XCTAssertNil(viewModel.submit())
+            XCTAssertEqual(viewModel.state, .editing)
+            XCTAssertEqual(viewModel.timeZoneError, "지원되는 시간대를 선택해 주세요.")
         }
-
-        // Etc/GMT+9 is a fixed-offset zone, not a UTC alias.
-        XCTAssertNil(TimeZoneCatalog.normalizedUTCAlias(for: "Etc/GMT+9"))
-        XCTAssertEqual(TimeZoneCatalog.normalize("Etc/GMT+9"), "Etc/GMT+9")
-
-        let stageCatalog = TimeZoneCatalog(policy: .regionalIANA)
-        let prodCatalog = TimeZoneCatalog(policy: .productionWhitelist)
-        XCTAssertNil(stageCatalog.acceptedIdentifier(for: "Etc/GMT+9"))
-        XCTAssertNil(prodCatalog.acceptedIdentifier(for: "Etc/GMT+9"))
-
-        let viewModel = OnboardingViewModel(
-            deviceTimeZone: "Etc/GMT+9",
-            allowsConsentAndSubmit: true,
-            timeZoneCatalog: stageCatalog
-        )
-        XCTAssertEqual(viewModel.input.timeZone, "")
-        XCTAssertFalse(viewModel.hasValidTimeZone)
-        XCTAssertEqual(viewModel.timeZoneError, "지원되는 시간대를 선택해 주세요.")
-        XCTAssertFalse(viewModel.canSubmit)
     }
 
-    func testUnsupportedDeviceTimeZoneStartsUnselectedAndBlocksSubmitUntilSelected() async throws {
-        let prodCatalog = TimeZoneCatalog(policy: .productionWhitelist)
-        XCTAssertEqual(
-            prodCatalog.identifiers,
-            ["America/Los_Angeles", "America/New_York", "America/Vancouver", "Asia/Seoul"]
-        )
-
+    func testUnsupportedDeviceTimeZoneBlocksSignupSubmissionUntilWhitelistZoneSelected() async throws {
         let api = FakeAuthAPI()
         let recordedTimeZones = Locked<[String]>([])
         api.onSocialLogin = { _ in AuthFixtures.session(account: AuthFixtures.incompleteAccount, suggested: "제안") }
@@ -142,15 +95,15 @@ final class OnboardingViewModelTests: XCTestCase {
 
         let account = try await openSignup(
             api: api,
-            timeZoneCatalog: prodCatalog,
-            deviceTimeZone: "Asia/Tokyo"
+            timeZoneCatalog: .default,
+            deviceTimeZone: "Etc/UTC"
         )
         let onboarding = try XCTUnwrap(account.onboardingViewModel)
 
         XCTAssertEqual(onboarding.input.timeZone, "")
         XCTAssertFalse(onboarding.hasValidTimeZone)
         XCTAssertEqual(onboarding.timeZoneError, "지원되는 시간대를 선택해 주세요.")
-        XCTAssertEqual(onboarding.timeZoneIdentifiers, prodCatalog.identifiers)
+        XCTAssertEqual(onboarding.timeZoneIdentifiers, TimeZoneCatalog.serverSupportedIdentifiers)
 
         onboarding.updateConsents(age: true, terms: true, privacy: true, marketing: false)
         XCTAssertFalse(onboarding.canSubmit)
@@ -179,107 +132,61 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertEqual(recordedTimeZones.read { $0 }, ["Asia/Seoul"])
     }
 
-    func testStagePolicyAutoNormalizesEtcUTCToUTCInOnboardingSubmission() async throws {
-        let stageCatalog = TimeZoneCatalog(policy: .regionalIANA)
-        let api = FakeAuthAPI()
-        let recordedTimeZones = Locked<[String]>([])
-        api.onSocialLogin = { _ in AuthFixtures.session(account: AuthFixtures.incompleteAccount, suggested: "제안") }
-        api.onOnboarding = { _, registration in
-            recordedTimeZones.mutate { $0.append(registration.timeZone) }
-            return AuthFixtures.completedAccount
-        }
-
-        let account = try await openSignup(
-            api: api,
-            timeZoneCatalog: stageCatalog,
-            deviceTimeZone: "Etc/UTC"
-        )
-        let onboarding = try XCTUnwrap(account.onboardingViewModel)
-
-        XCTAssertEqual(onboarding.input.timeZone, "UTC")
-        XCTAssertTrue(onboarding.hasValidTimeZone)
-        XCTAssertNil(onboarding.timeZoneError)
-
-        onboarding.updateConsents(age: true, terms: true, privacy: true, marketing: false)
-        XCTAssertTrue(onboarding.canSubmit)
-
-        let submitted = try XCTUnwrap(onboarding.submit())
-        account.submitSignup(submitted)
-        await waitUntil(account.state == .member(nickname: "수연"))
-
-        XCTAssertEqual(api.count(of: "onboarding"), 1)
-        XCTAssertEqual(recordedTimeZones.read { $0 }, ["UTC"])
-    }
-
-    func testStagePolicySelectionAndEditingGuard() {
-        let stageCatalog = TimeZoneCatalog(policy: .regionalIANA)
+    func testSupportedDeviceTimeZonePrefillsAndPreservesEditingGuard() {
         let viewModel = OnboardingViewModel(
             deviceTimeZone: "Asia/Seoul",
-            allowsConsentAndSubmit: true,
-            timeZoneCatalog: stageCatalog
+            allowsConsentAndSubmit: true
         )
         XCTAssertEqual(viewModel.input.timeZone, "Asia/Seoul")
+        XCTAssertTrue(viewModel.hasValidTimeZone)
         XCTAssertNil(viewModel.timeZoneError)
 
-        viewModel.selectTimeZone("Asia/Tokyo")
-        XCTAssertEqual(viewModel.input.timeZone, "Asia/Tokyo")
-
-        viewModel.selectTimeZone("Etc/UTC")
-        XCTAssertEqual(viewModel.input.timeZone, "UTC")
-
-        for disallowed in ["Etc/GMT+9", "Etc/GMT-9", "CET", "EET", "MET", "WET", "PST8PDT", "EST5EDT", "EST", "MST", "HST", "SystemV/EST5EDT", "GMT+9"] {
+        for disallowed in ["UTC", "Etc/UTC", "GMT", "Etc/GMT+9", "Asia/Tokyo", "Europe/London", "PST8PDT"] {
             viewModel.selectTimeZone(disallowed)
-            XCTAssertEqual(viewModel.input.timeZone, "UTC", "Should reject \(disallowed)")
+            XCTAssertEqual(viewModel.input.timeZone, "Asia/Seoul", "Should reject \(disallowed)")
         }
+
+        viewModel.selectTimeZone("America/Vancouver")
+        XCTAssertEqual(viewModel.input.timeZone, "America/Vancouver")
+        XCTAssertNil(viewModel.timeZoneError)
 
         viewModel.updateConsents(age: true, terms: true, privacy: true, marketing: false)
         XCTAssertNotNil(viewModel.submit())
         viewModel.selectTimeZone("America/Los_Angeles")
-        XCTAssertEqual(viewModel.input.timeZone, "UTC", "Should ignore selection outside editing state")
+        XCTAssertEqual(viewModel.input.timeZone, "America/Vancouver", "Should ignore selection outside editing state")
     }
 
-    func testAPIHostPairsWithExpectedTimeZonePolicy() {
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "api-stage.studyclub-plusplus.com"), .regionalIANA)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "https://api-stage.studyclub-plusplus.com"), .regionalIANA)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "localhost"), .regionalIANA)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "127.0.0.1:8080"), .regionalIANA)
-
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "api.studyclub-plusplus.com"), .productionWhitelist)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: "https://api.studyclub-plusplus.com"), .productionWhitelist)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: nil), .productionWhitelist)
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: ""), .productionWhitelist)
-
-        // APIHost.root and TimeZoneCatalog.default share the same resolved host source.
-        XCTAssertEqual(TimeZoneCatalog.policy(forAPIHost: APIHost.root.host), TimeZoneCatalog.default.policy)
+    func testAPIHostRootUsesConfiguredBuildHost() {
+        XCTAssertEqual(APIHost.root.scheme, "https")
         #if DEBUG || STAGE
         XCTAssertEqual(APIHost.root.host, "api-stage.studyclub-plusplus.com")
-        XCTAssertEqual(TimeZoneCatalog.default.policy, .regionalIANA)
         #else
         XCTAssertEqual(APIHost.root.host, "api.studyclub-plusplus.com")
-        XCTAssertEqual(TimeZoneCatalog.default.policy, .productionWhitelist)
         #endif
     }
 
-    func testOnboardingViewControllerRendersUnselectedAndUTCTimeZonesWithoutError() {
-        let prodVM = OnboardingViewModel(
-            deviceTimeZone: "Asia/Tokyo",
-            allowsConsentAndSubmit: true,
-            timeZoneCatalog: TimeZoneCatalog(policy: .productionWhitelist)
-        )
-        let prodVC = OnboardingViewController(viewModel: prodVM)
-        prodVC.loadViewIfNeeded()
-        XCTAssertEqual(prodVM.input.timeZone, "")
-        XCTAssertFalse(prodVM.hasValidTimeZone)
+    func testOnboardingViewControllerRendersUnselectedAndSupportedTimeZonesWithoutError() {
+        for unsupported in ["Asia/Tokyo", "Etc/UTC", "UTC", "Etc/GMT+9"] {
+            let unselectedVM = OnboardingViewModel(
+                deviceTimeZone: unsupported,
+                allowsConsentAndSubmit: true
+            )
+            let unselectedVC = OnboardingViewController(viewModel: unselectedVM)
+            unselectedVC.loadViewIfNeeded()
+            XCTAssertEqual(unselectedVM.input.timeZone, "")
+            XCTAssertFalse(unselectedVM.hasValidTimeZone)
+            XCTAssertEqual(unselectedVM.timeZoneError, "지원되는 시간대를 선택해 주세요.")
+        }
 
-        let stageVM = OnboardingViewModel(
-            deviceTimeZone: "Etc/UTC",
-            allowsConsentAndSubmit: true,
-            timeZoneCatalog: TimeZoneCatalog(policy: .regionalIANA)
+        let supportedVM = OnboardingViewModel(
+            deviceTimeZone: "Asia/Seoul",
+            allowsConsentAndSubmit: true
         )
-        let stageVC = OnboardingViewController(viewModel: stageVM)
-        stageVC.loadViewIfNeeded()
-        XCTAssertEqual(stageVM.input.timeZone, "UTC")
-        XCTAssertTrue(stageVM.hasValidTimeZone)
+        let supportedVC = OnboardingViewController(viewModel: supportedVM)
+        supportedVC.loadViewIfNeeded()
+        XCTAssertEqual(supportedVM.input.timeZone, "Asia/Seoul")
+        XCTAssertTrue(supportedVM.hasValidTimeZone)
+        XCTAssertNil(supportedVM.timeZoneError)
     }
 
     private func openSignup(
