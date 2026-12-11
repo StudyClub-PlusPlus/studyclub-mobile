@@ -1,4 +1,6 @@
-# sc-116 source-to-native mapping
+# sc-116 source-to-native mapping (superseded by Design System v2.0)
+
+> Historical record for sc-116 (v1.0 Figma green/cream). Active `AppTheme` tokens for `study.design-system` ON are defined in [the Design System v2.0 token map](DS_V2_TOKEN_MAP.md).
 
 User decision, 2026-10-03: Figma green/cream, self-sizing cards and light-only app appearance. Existing UIKit/Auto Layout, MVVM + Repository and native preferred fonts remain. This document specifies the selected mapping, not final visual QA or a team-wide design-system approval.
 

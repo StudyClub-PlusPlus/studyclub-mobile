@@ -7,7 +7,7 @@ Start here after reading the root [AGENTS.md](../../AGENTS.md). Open only the do
 | Any iOS source change | [Architecture](ARCHITECTURE.md), [Coding conventions](CONVENTIONS.md) | Product contract and feature docs |
 | Repository, API, DTO, mapping | Architecture, [API integration](API_INTEGRATION.md), [Testing](TESTING.md) | `docs/product/*_API*.md` for the endpoint contract; [Concurrency](CONCURRENCY.md) for async calls |
 | ViewModel or async request behavior | Architecture, [Concurrency](CONCURRENCY.md), [UI state policy](UI_STATE_POLICY.md), Testing | Product contract for the screen |
-| UIKit screen or navigation | Architecture, [UIKit rules](UIKIT.md), [Design system](../../DESIGN.md) | UI state policy; product screen contract |
+| UIKit screen or navigation | Architecture, [UIKit rules](UIKIT.md), [Design system](../../DESIGN.md) | [Design System v2.0 token map](../design/DS_V2_TOKEN_MAP.md); UI state policy; product screen contract |
 | SwiftUI Development Settings | Architecture, [SwiftUI rules](SWIFTUI.md), [Feature flags](FEATURE_FLAGS.md) | Development Settings product spec |
 | Feature flag change | Architecture, Feature flags, UI state policy | API integration or product contract |
 | New feature slice | Architecture, Coding conventions, [Feature guide](FEATURE_GUIDE.md), Task workflow | Only the relevant screen, API, flag, and state documents |
