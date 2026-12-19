@@ -97,17 +97,20 @@ final class MainTabBarController: UITabBarController {
     #endif
 
     private func installTabs() {
-        let main = UINavigationController(
-            rootViewController: MainViewController(viewModel: MainViewModel())
-        )
-        main.tabBarItem = UITabBarItem(
-            title: "스터디", image: UIImage(systemName: "books.vertical"), tag: 0
-        )
-
         let memberArea = MemberAreaViewModel()
         self.memberArea = memberArea
         let accountViewModel = memberArea.account
         self.accountViewModel = accountViewModel
+
+        let mainController = MainViewController(viewModel: MainViewModel())
+        mainController.onSelectStudy = { [weak self, weak mainController] id in
+            self?.presentDetail(studyID: id, from: mainController)
+        }
+        let main = UINavigationController(rootViewController: mainController)
+        main.tabBarItem = UITabBarItem(
+            title: "스터디", image: UIImage(systemName: "books.vertical"), tag: 0
+        )
+
         let settingController = SettingViewController(viewModel: accountViewModel)
         let setting = UINavigationController(rootViewController: settingController)
         setting.tabBarItem = UITabBarItem(
@@ -120,14 +123,12 @@ final class MainTabBarController: UITabBarController {
             myStudies.onLogin = { [weak self] in
                 self?.presentProfile(startLogin: true)
             }
-            myStudies.onSelectStudy = { [weak myStudies] id in
-                myStudies?.navigationController?.pushViewController(
-                    DetailViewController(viewModel: DetailViewModel(studyID: id)), animated: true
-                )
+            myStudies.onSelectStudy = { [weak self, weak myStudies] id in
+                self?.presentDetail(studyID: id, from: myStudies)
             }
             let myNavigation = UINavigationController(rootViewController: myStudies)
             myNavigation.tabBarItem = UITabBarItem(title: "내 스터디", image: UIImage(systemName: "list.bullet"), tag: 1)
-            for controller in [main.viewControllers[0], myStudies] {
+            for controller in [mainController, myStudies] {
                 controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
                     title: "프로필", style: .plain, target: self, action: #selector(openMyPage)
                 )
@@ -148,6 +149,98 @@ final class MainTabBarController: UITabBarController {
             }
         }
         #endif
+    }
+
+    private func presentDetail(studyID: Study.ID, from source: UIViewController?) {
+        guard let navigation = source?.navigationController else { return }
+        guard let memberArea else {
+            navigation.pushViewController(DetailViewController(viewModel: DetailViewModel(studyID: studyID)), animated: true)
+            return
+        }
+        let detailViewModel = memberArea.makeDetailViewModel(studyID: studyID)
+        let detailController = DetailViewController(viewModel: detailViewModel)
+        detailController.onRequestLogin = { [weak self] in
+            guard let self else { return }
+            if self.isMyPageEnabled {
+                self.presentProfile(startLogin: true)
+            } else {
+                self.selectedIndex = 1
+                self.accountViewModel?.startLogin()
+            }
+        }
+        detailController.onRecheckSession = { [weak self] in
+            self?.accountViewModel?.recheckSession(
+                isApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) }
+            )
+        }
+        detailController.currentSessionTokenProvider = { [weak self] in
+            self?.accountViewModel?.currentMemberSessionToken
+        }
+        detailController.onRefreshDiscordStatus = { [weak self] expectedToken, completion in
+            guard let self, let accountViewModel = self.accountViewModel else {
+                completion(.ignored)
+                return
+            }
+            accountViewModel.refreshMemberForApplication(
+                expectedSessionToken: expectedToken,
+                isApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) },
+                completion: completion
+            )
+        }
+        detailController.onOpenApplication = { [weak self, weak detailController, weak detailViewModel] initialNickname, expectedToken in
+            guard let self,
+                  DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition),
+                  let detailController,
+                  !Self.hasPresentedModalInHierarchy(from: detailController),
+                  let memberArea = self.memberArea else {
+                detailViewModel?.refreshApplicationFlag()
+                return
+            }
+            let pinnedToken = expectedToken ?? self.accountViewModel?.currentMemberSessionToken
+            guard let pinnedToken,
+                  self.accountViewModel?.currentMemberSessionToken == pinnedToken else {
+                return
+            }
+            let appViewModel = memberArea.makeApplicationViewModel(
+                studyID: studyID,
+                initialDiscordNickname: initialNickname,
+                expectedSessionToken: pinnedToken,
+                isStudyApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) },
+                onSubmitted: { [weak detailViewModel] in
+                    detailViewModel?.didSubmitApplication(forSessionToken: pinnedToken)
+                },
+                onStatusUncertain: { [weak detailViewModel] in
+                    detailViewModel?.recheckApplicationStatusAfterUncertainty(expectedSessionToken: pinnedToken)
+                }
+            )
+            let appController = StudyApplicationViewController(viewModel: appViewModel)
+            appController.onRecheckDiscord = { [weak self] expectedToken, completion in
+                guard let self, let accountViewModel = self.accountViewModel else {
+                    completion(.ignored)
+                    return
+                }
+                accountViewModel.refreshMemberForApplication(
+                    expectedSessionToken: expectedToken,
+                    isApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) },
+                    completion: completion
+                )
+            }
+            let modalNavigation = UINavigationController(rootViewController: appController)
+            modalNavigation.modalPresentationStyle = .pageSheet
+            detailController.present(modalNavigation, animated: true)
+        }
+        navigation.pushViewController(detailController, animated: true)
+    }
+
+    private static func hasPresentedModalInHierarchy(from controller: UIViewController) -> Bool {
+        var current: UIViewController? = controller
+        while let candidate = current {
+            if candidate.presentedViewController != nil {
+                return true
+            }
+            current = candidate.parent
+        }
+        return false
     }
 }
 
@@ -192,9 +285,37 @@ extension MainTabBarController: UIGestureRecognizerDelegate {
                 self?.accountViewModel?.updateFeatureVisibility(
                     isEnabled: DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition)
                 )
+            },
+            onStudyApplicationFlagChange: { [weak self] in
+                self?.notifyOpenApplicationScreens()
             }
         )
         present(UIHostingController(rootView: settings), animated: true)
+    }
+
+    func notifyOpenApplicationScreens() {
+        var visited = Set<ObjectIdentifier>()
+        func visit(_ controller: UIViewController?) {
+            guard let controller, visited.insert(ObjectIdentifier(controller)).inserted else { return }
+            if let detailVC = controller as? DetailViewController {
+                detailVC.refreshApplicationFlag()
+            }
+            if let appVC = controller as? StudyApplicationViewController {
+                appVC.refreshApplicationFlag()
+            }
+            if let navigation = controller as? UINavigationController {
+                for stackVC in navigation.viewControllers {
+                    visit(stackVC)
+                }
+            }
+            if let tabBar = controller as? UITabBarController {
+                for tab in tabBar.viewControllers ?? [] {
+                    visit(tab)
+                }
+            }
+            visit(controller.presentedViewController)
+        }
+        visit(self)
     }
 
     private func scheduleRepositoryRootInstall() {

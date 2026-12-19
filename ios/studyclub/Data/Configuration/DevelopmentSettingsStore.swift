@@ -46,26 +46,38 @@ struct DevelopmentSettingsStore {
     func setEnabled(
         _ enabled: Bool,
         for definition: FeatureFlagDefinition,
-        whenAuthFlagChanges notify: () -> Void = {}
+        whenAuthFlagChanges notify: () -> Void = {},
+        whenStudyApplicationFlagChanges notifyApplication: () -> Void = {}
     ) {
         let authBefore = isEnabled(FeatureFlag.googleLogin.definition)
+        let applicationBefore = isEnabled(FeatureFlag.studyApplication.definition)
         var overrides = defaults.dictionary(forKey: Self.key) ?? [:]
         overrides[definition.id] = enabled
         defaults.set(overrides, forKey: Self.key)
-        // Only the account flag reaches its owner. Other flags keep their existing capture policy.
         if definition.id == FeatureFlag.googleLogin.definition.id,
            authBefore != isEnabled(FeatureFlag.googleLogin.definition) {
             notify()
         }
+        if definition.id == FeatureFlag.studyApplication.definition.id,
+           applicationBefore != isEnabled(FeatureFlag.studyApplication.definition) {
+            notifyApplication()
+        }
     }
 
-    func resetToDefaults(whenAuthFlagChanges notify: () -> Void = {}) {
+    func resetToDefaults(
+        whenAuthFlagChanges notify: () -> Void = {},
+        whenStudyApplicationFlagChanges notifyApplication: () -> Void = {}
+    ) {
         // Remove overrides instead of persisting today's defaults, including retired flag IDs.
         // Repository and other preferences have their own keys and remain untouched.
         let authBefore = isEnabled(FeatureFlag.googleLogin.definition)
+        let applicationBefore = isEnabled(FeatureFlag.studyApplication.definition)
         defaults.removeObject(forKey: Self.key)
         if authBefore != isEnabled(FeatureFlag.googleLogin.definition) {
             notify()
+        }
+        if applicationBefore != isEnabled(FeatureFlag.studyApplication.definition) {
+            notifyApplication()
         }
     }
     #endif

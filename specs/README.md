@@ -20,7 +20,7 @@ StudyClub 모바일 앱(`studyclub-mobile`)의 기능별 Single Source of Truth(
 | 내 스터디 | [my-studies/](./my-studies/spec.md) | 구현완료 | `study.my-studies` (Ready) | `#55` · `#206` · `#217` | `ST-009` · `POL-0001` / [my-studies](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/beta/specs/my-studies/spec.md) | 참여 스터디 목록, 비회원 게이트, 역할·상태 표시 |
 | 마이페이지 · Discord 연동 | [mypage-discord/](./mypage-discord/spec.md) | 구현중 | `account.mypage` (Ready) · `account.discord-link` (InProgress) | `#34` · `#83` · `#219` · `#236` | `ST-012` · `POL-0007` / [profile-edit](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/beta/specs/profile-edit/spec.md) · [study-application](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/beta/specs/study-application/spec.md) | 프로필 모달, Phase 1 웹 Discord 연결·해제·새로고침, Phase 2 네이티브 OAuth 예정 |
 | 개발 설정 | [dev-settings/](./dev-settings/spec.md) | 구현완료 | — (Debug 전용) | `#37` · `#38` | — | Debug 전용 SwiftUI 모달, Mock/Real·Mock 세션·피처 플래그 전환 |
-| 스터디 신청 | [study-application/](./study-application/spec.md) | 구현중 | `study.application` (InProgress) | `#82` | `ST-008` · `POL-0004` / [study-application](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/beta/specs/study-application/spec.md) | PR 1 머지 완료(`91d714b`, PR #41), PR 2 동적 폼 UI·Detail CTA 예정 |
+| 스터디 신청 | [study-application/](./study-application/spec.md) | 구현완료 | `study.application` (InProgress) | `#82` | `ST-008` · `POL-0004` / [study-application](https://github.com/StudyClub-PlusPlus/studyclub-engineering/blob/beta/specs/study-application/spec.md) | PR 1(`91d714b`, PR #41)·PR 2(PR #43) 코드·XCTest·제어 Simulator 증거 완료 (실서버·실기기 QA 미포함) |
 
 ## 스펙 상태 라이프사이클
 

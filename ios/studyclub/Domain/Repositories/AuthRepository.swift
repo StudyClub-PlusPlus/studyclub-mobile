@@ -13,6 +13,10 @@ protocol AuthRepository: Sendable {
     /// throw `connectionFailure` or `unavailable` and keep the stored credentials.
     func restoreSession() async throws -> Member?
 
+    /// Verifies stored credentials with the server while allowing the caller to abort before
+    /// starting network requests, refreshing after a 401, or retrying `/api/me`.
+    func restoreSession(shouldContinue: (@Sendable () async -> Bool)?) async throws -> Member?
+
     /// Runs Google authentication and exchanges it with the server. A complete member is stored.
     /// Incomplete signup keeps temporary authentication in memory only.
     func signInWithGoogle() async throws -> SignInOutcome
@@ -48,6 +52,18 @@ protocol AuthRepository: Sendable {
 extension AuthRepository {
     /// Repositories without Apple support report it as not configured.
     func signInWithApple() async throws -> SignInOutcome { throw AuthError.configurationMissing }
+    func restoreSession(shouldContinue: (@Sendable () async -> Bool)?) async throws -> Member? {
+        if let shouldContinue, !(await shouldContinue()) { throw CancellationError() }
+        let member: Member?
+        do {
+            member = try await restoreSession()
+        } catch {
+            if let shouldContinue, !(await shouldContinue()) { throw CancellationError() }
+            throw error
+        }
+        if let shouldContinue, !(await shouldContinue()) { throw CancellationError() }
+        return member
+    }
     func refreshMember() async throws -> Member? { try await restoreSession() }
     func unlinkDiscord() async throws { throw AuthError.unavailable }
 }

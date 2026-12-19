@@ -749,6 +749,92 @@ final class DefaultAuthRepositoryTests: XCTestCase {
         XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
     }
 
+    func testRestoreSessionShouldContinueFalseAfter401SkipsRefreshRetryAndKeepsCredentials() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let shouldContinue = Locked(true)
+        harness.api.onFetchAccount = { _ in
+            shouldContinue.mutate { $0 = false }
+            throw AuthRemoteError.unauthorized
+        }
+
+        await expectCancellation {
+            try await harness.repository.restoreSession {
+                shouldContinue.read { $0 }
+            }
+        }
+
+        XCTAssertEqual(harness.api.recordedCalls, ["fetchAccount"])
+        XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
+    }
+
+    func testRefresh401AfterApplicationShouldContinueBecomesFalseKeepsCredentials() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let shouldContinue = Locked(true)
+        let refreshGate = Suspension()
+        harness.api.onFetchAccount = { _ in throw AuthRemoteError.unauthorized }
+        harness.api.onRefresh = { _ in
+            await refreshGate.suspend()
+            throw AuthRemoteError.unauthorized
+        }
+
+        let task = Task {
+            try await harness.repository.restoreSession {
+                shouldContinue.read { $0 }
+            }
+        }
+        await refreshGate.waitUntilEntered()
+        shouldContinue.mutate { $0 = false }
+        await refreshGate.open()
+
+        await expectCancellation { try await task.value }
+        XCTAssertEqual(harness.api.recordedCalls, ["fetchAccount", "refresh"])
+        XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
+    }
+
+    func testConcurrentNormalWaiterCancelAndApplicationOffDuringRefresh401KeepsCredentials() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let appFlag = Locked(true)
+        let suspendCheckGate = Locked(false)
+        let refreshGate = Suspension()
+        let checkGate = Suspension()
+        harness.api.onFetchAccount = { _ in throw AuthRemoteError.unauthorized }
+        harness.api.onRefresh = { _ in
+            await refreshGate.suspend()
+            throw AuthRemoteError.unauthorized
+        }
+
+        let normalTask = Task { try await harness.repository.restoreSession() }
+        let appTask = Task {
+            try await harness.repository.restoreSession {
+                if suspendCheckGate.read({ $0 }) {
+                    await checkGate.suspend()
+                }
+                return appFlag.read { $0 }
+            }
+        }
+        await refreshGate.waitUntilEntered()
+        for _ in 0..<200 {
+            if await harness.repository.activeRefreshWaiterCount == 2 { break }
+            await Task.yield()
+        }
+        let waiterCount = await harness.repository.activeRefreshWaiterCount
+        XCTAssertEqual(waiterCount, 2)
+
+        suspendCheckGate.mutate { $0 = true }
+        await refreshGate.open()
+        await checkGate.waitUntilEntered()
+
+        // Cancel the normal waiter and disable the application flag while `finishRefreshFlight` awaits `shouldContinue`.
+        normalTask.cancel()
+        appFlag.mutate { $0 = false }
+        await checkGate.open()
+
+        await expectCancellation { try await normalTask.value }
+        await expectCancellation { try await appTask.value }
+        XCTAssertEqual(harness.api.count(of: "refresh"), 1)
+        XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
+    }
+
     func testFlagTurnedOffDuringSignInSuppressesTheResultAndPendingSignup() async throws {
         let harness = Harness()
         let gate = Suspension()
