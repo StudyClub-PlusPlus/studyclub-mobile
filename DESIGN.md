@@ -62,8 +62,8 @@ SC77 · #206: 공개 상세 응답에서 진행 방식 필드가 제거됨에 �
 
 - Standard back navigation and inline title
 - Scrollable readable column
-- Neutral wrapping category, full study title, existing kind/capacity/recruitment metadata, optional schedule, description and curriculum
-- Empty optional blocks close their spacing. The curriculum divider, heading and body are hidden together when curriculum is absent.
+- Neutral wrapping category, full study title, existing kind/capacity/recruitment metadata (plus optional `recruitmentTimeZoneLabel`, using `StudyPhase.displayText` when `phase` is present and falling back to `recruitStatus` when `phase == nil`), optional schedule (period with `endDate`/`endAt - 1ms` `StudyDateInput.lastDayOf` fix, regular `schedule`, and `kickoffAtFormatted`), Markdown-rendered description and curriculum (read-only non-scrolling `UITextView` via `MarkdownRenderer` with tappable `http`/`https` links)
+- Empty optional blocks close their spacing. Under `study.design-system` ON, the curriculum divider, heading and body are hidden together when curriculum is absent or renders to whitespace-only text (while OFF preserves the legacy divider).
 - Content comes from the independently fetched Domain model for the selected ID.
 - List summary and Detail description are separate values; Detail is not promised to recover the full list summary.
 - Detail uses the existing state surface for loading, empty (“스터디를 찾을 수 없어요”) and failure with detail-specific Korean copy. Failure has no retry button and directs the user back; common ErrorView work is deferred. Content and state surfaces are mutually exclusive.
@@ -72,9 +72,9 @@ SC77 · #206: 공개 상세 응답에서 진행 방식 필드가 제거됨에 �
 
 ### 검색 · #96
 
-`study.search`는 InProgress·기본 OFF이며 Main 생성 시 고정한다. 개발 설정의 변경은 앱 재실행 또는 기존 Repository 모드 변경에 따른 루트 재생성 후 적용한다. ON은 UISearchController로 독립 결과 화면을 연다. 로그인과 기본 목록 플래그에 의존하지 않는다.
+`study.search`는 Ready·기본 ON이며 Main 생성 시 고정한다. 개발 설정의 변경은 앱 재실행 또는 기존 Repository 모드 변경에 따른 루트 재생성 후 적용한다. ON은 UISearchController로 독립 결과 화면을 연다. 로그인과 기본 목록 플래그에 의존하지 않는다.
 
-검색창 플레이스홀더는 “스터디 검색”이다. 아래에는 상태·분야 네이티브 메뉴를 두고 기본값은 전체다. 상태는 전체·모집 중·진행 중·종료이며 분야는 기존 11개 category를 사용한다. 같은 결과 컨트롤러 수명 동안 필터를 유지하며 취소는 검색어·결과만 지운다. 빈 입력과 IME 조합 중에는 필터만 표시하고 검색·EmptyView를 만들지 않는다.
+검색창 플레이스홀더는 “스터디 검색”이다. 아래에는 상태·분야 네이티브 메뉴를 두고 기본값은 전체다. 상태 필터는 현재 PROD(`main`) 호환을 위해 전체·모집 중·진행 중·종료만 제공하며(`status=UPCOMING`은 PROD에서 400을 반환하므로 검색 메뉴에서 제외, 목록/상세 표시만 `시작 예정` 지원), 분야는 기존 11개 category를 사용한다. 같은 결과 컨트롤러 수명 동안 필터를 유지하며 취소는 검색어·결과만 지운다. 빈 입력과 IME 조합 중에는 필터만 표시하고 검색·EmptyView를 만들지 않는다.
 
 유효 입력은 300ms 디바운스 뒤 자동 검색한다. 결과는 기존 StudyCardCell을 사용한다. 0건은 “검색 결과가 없어요”, 요청 실패는 “검색 결과를 불러오지 못했어요”와 다시 검색 버튼을 표시한다. 20건 다음 페이지는 “더 보기”로 요청하며 실패는 해당 offset을 다시 시도한다. 진행할 수 없는 빈 페이지는 처음부터 다시 검색한다. 키보드는 결과 스크롤로 닫을 수 있다.
 

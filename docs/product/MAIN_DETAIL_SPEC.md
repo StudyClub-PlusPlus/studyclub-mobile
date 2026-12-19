@@ -38,10 +38,10 @@ Selecting an item opens Detail for that exact stable ID. Detail fetches independ
 Detail presents:
 
 - category and title
-- study kind, capacity, and recruitment status
-- study schedule when supplied
-- full description
-- curriculum when supplied
+- study kind, capacity, optional recruitment time zone label (`recruitmentTimeZoneLabel`), and status (`StudyPhase.displayText` across all 4 phases when `phase` is present, falling back to `recruitStatus` when `phase == nil`)
+- study schedule when supplied (period preferring server `endDate` and `startAtFormatted`, or `endAt - 1ms` in resolved display time zone matching `StudyDateInput.lastDayOf`; optional regular `schedule`; optional `kickoffAtFormatted`)
+- full description (rendered with lightweight `MarkdownRenderer` supporting headings, lists, code blocks, inline styles, and `http`/`https` links)
+- curriculum when supplied and non-empty after Markdown rendering
 - standard back navigation
 
 2026-10-23 contract correction (SC77) and #206 cleanup: backend main `61d46fb1` removed `deliveryFormat` from `StudyDetailResponse`, and the deployed public response omits it. Following SC77's optional phase, #206 completely removed `DeliveryFormat` / `deliveryFormat` from Data, Domain (`StudyDetail`), and Presentation (`DetailViewModel`). Do not infer online/offline from schedule or supply a default. Required identity errors remain failures under the existing validation policy.
@@ -65,6 +65,8 @@ The iOS and Android implementations may use different UI frameworks, but state m
 
 The backend Controller and StudyDetailResponse source, plus deployed Production responses, are the contract reference; the old get-single-study-contract.md describes a different historical response shape. Detail decodes a flat response, uses the current 11-category enum and five lifecycle statuses, and accepts null recruitStatus (omitting that display segment). Numeric ID is the only identity check; server slug and private links are not used.
 
-The detail flag is Ready (default ON). Persisted overrides are read in both Debug and Release. Repository mode still controls Mock/Real and keeps its existing Mock default. Real detail calls the public Production endpoint; there is no automatic fallback to Mock or Production on a Stage failure. StudyRouter owns the fixed Production BaseURL; Client/Session injection and Stage selection are not maintained. sc-92 connects the live paged list behind study.list-api. The list flag never changes detail behavior or repository type. Debug Mock sample IDs resolve through the same trusted detail catalog in either flag state. Normal live list-to-detail requires both APIs ON.
+#205 TimeZone & Markdown contract update: `StudyPhase` adds `upcoming` (`"UPCOMING"`, `"시작 예정"`). List/search/detail DTOs optionally decode `beta` fields (`displayTimeZone`, `recruitmentTimeZoneLabel`, `canApply`, `endDate`, `startAtFormatted`, `recruitDeadlineFormatted`, `kickoffAt`, `kickoffAtFormatted`, plus `phase` on detail; `schedule` already existed on `main`) so both PROD (`main`) and STAGE (`beta`) decode cleanly. Search phase filter restricts selectable options to `RECRUITING`, `ONGOING`, and `CLOSED` while PROD `main` rejects `status=UPCOMING` with HTTP 400. Public `StudyRouter` endpoints attach `?timeZone=<validId>` only when `normalizedTimeZoneQueryValue` validates/normalizes the device time zone (`UTC` + UTC aliases → `"UTC"`, common links `ROK`/`US/Pacific` → canonical ID, and after normalization restricting to `"UTC"` or the 10 standard IANA regional prefixes `Africa/`, `America/`, `Antarctica/`, `Arctic/`, `Asia/`, `Atlantic/`, `Australia/`, `Europe/`, `Indian/`, `Pacific/` <= 64 chars, rejecting `US/Pacific-New`, `Canada/East-Saskatchewan`, fixed offsets, `Etc/GMT±N`, `SystemV/*`, POSIX rules, and `CET/EET/MET/WET/EST/MST/HST`); unrecognized IDs are omitted so the server defaults to `Asia/Seoul`.
+
+The detail flag is Ready (default ON). Persisted overrides are read in both Debug and Release. Repository mode still controls Mock/Real and keeps its existing Mock default. Real detail calls the endpoint resolved by `APIHost` (`Info.plist` `StudyClubAPIHost` configured per `Config.xcconfig` / `Config.stage.xcconfig`, falling back to `https://api.studyclub-plusplus.com`); there is no runtime fallback to Mock or Production on a Stage failure. sc-92 connects the live paged list behind study.list-api. The list flag never changes detail behavior or repository type. Debug Mock sample IDs resolve through the same trusted detail catalog in either flag state. Normal live list-to-detail requires both APIs ON.
 
 Actual endpoint decoding and the installed list-to-detail path are checked during API development and recorded as dated evidence. Production-dependent XCTest cases and fixed live IDs are not maintained; unit tests use deterministic Domain inputs. Historical live-test evidence applies only to its recorded candidate.

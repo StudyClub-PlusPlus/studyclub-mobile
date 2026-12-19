@@ -49,13 +49,7 @@ final class DetailViewController: UIViewController {
         return scheduleLabel
     }()
 
-    private let descriptionLabel: UILabel = {
-        let descriptionLabel = UILabel()
-        AppTheme.Typography.apply(.body, to: descriptionLabel)
-        descriptionLabel.translatesAutoresizingMaskIntoConstraints = false
-        return descriptionLabel
-    }()
-
+    private let descriptionTextView: UITextView
     private let divider: UIView = {
         let divider = UIView()
         divider.translatesAutoresizingMaskIntoConstraints = false
@@ -70,12 +64,7 @@ final class DetailViewController: UIViewController {
         return curriculumTitleLabel
     }()
 
-    private let curriculumLabel: UILabel = {
-        let curriculumLabel = UILabel()
-        AppTheme.Typography.apply(.body, to: curriculumLabel)
-        curriculumLabel.translatesAutoresizingMaskIntoConstraints = false
-        return curriculumLabel
-    }()
+    private let curriculumTextView: UITextView
 
     private let stackView: UIStackView = {
         let stack = UIStackView()
@@ -93,8 +82,11 @@ final class DetailViewController: UIViewController {
     init(viewModel: DetailViewModel, isDesignSystemEnabled: Bool) {
         self.viewModel = viewModel
         self.isDesignSystemEnabled = isDesignSystemEnabled
-        self.palette = AppTheme.Palette.scheme(isDesignSystemEnabled: isDesignSystemEnabled)
+        let resolvedPalette = AppTheme.Palette.scheme(isDesignSystemEnabled: isDesignSystemEnabled)
+        self.palette = resolvedPalette
         self.categoryLabel = isDesignSystemEnabled ? UILabel() : InsetLabel()
+        self.descriptionTextView = Self.makeMarkdownTextView(linkColor: resolvedPalette.accent)
+        self.curriculumTextView = Self.makeMarkdownTextView(linkColor: resolvedPalette.accent)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -108,7 +100,7 @@ final class DetailViewController: UIViewController {
         configureView()
         bindViewModel()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: DetailViewController, _) in
-            self.updateProseLabels()
+            self.updateProseViews()
         }
     }
 
@@ -125,10 +117,8 @@ final class DetailViewController: UIViewController {
         titleLabel.textColor = palette.primaryText
         metadataLabel.textColor = palette.secondaryText
         scheduleLabel.textColor = palette.secondaryText
-        descriptionLabel.textColor = palette.primaryText
         divider.backgroundColor = palette.border
         curriculumTitleLabel.textColor = palette.primaryText
-        curriculumLabel.textColor = palette.primaryText
 
         if isDesignSystemEnabled {
             AppTheme.Typography.apply(
@@ -204,8 +194,8 @@ final class DetailViewController: UIViewController {
         stackView.addArrangedSubview(scheduleLabel)
         stackView.setCustomSpacing(AppTheme.Spacing.regular, after: scheduleLabel)
 
-        stackView.addArrangedSubview(descriptionLabel)
-        stackView.setCustomSpacing(dividerSpacing, after: descriptionLabel)
+        stackView.addArrangedSubview(descriptionTextView)
+        stackView.setCustomSpacing(dividerSpacing, after: descriptionTextView)
 
         stackView.addArrangedSubview(divider)
         stackView.setCustomSpacing(dividerSpacing, after: divider)
@@ -221,7 +211,7 @@ final class DetailViewController: UIViewController {
         if isDesignSystemEnabled {
             stackView.setCustomSpacing(AppTheme.Spacing.small, after: curriculumTitleLabel)
         }
-        stackView.addArrangedSubview(curriculumLabel)
+        stackView.addArrangedSubview(curriculumTextView)
         NSLayoutConstraint.activate([
             stackView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: topInset),
             stackView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: horizontalInset),
@@ -261,14 +251,8 @@ final class DetailViewController: UIViewController {
         scheduleLabel.isHidden = viewModel.scheduleText.isEmpty
 
         descriptionSourceText = viewModel.descriptionText
-        descriptionLabel.isHidden = descriptionSourceText.isEmpty
-
-        divider.isHidden = isDesignSystemEnabled && viewModel.curriculum.isEmpty
-        curriculumTitleLabel.isHidden = viewModel.curriculum.isEmpty
         curriculumSourceText = viewModel.curriculum
-        curriculumLabel.isHidden = curriculumSourceText.isEmpty
-
-        updateProseLabels()
+        updateProseViews()
 
         guard isDesignSystemEnabled else { return }
 
@@ -278,22 +262,59 @@ final class DetailViewController: UIViewController {
         )
     }
 
-    private func updateProseLabels() {
-        descriptionLabel.attributedText = descriptionSourceText.isEmpty
+    private func updateProseViews() {
+        let renderedDescription = descriptionSourceText.isEmpty
             ? nil
-            : AppTheme.Typography.attributedProse(
-                descriptionSourceText,
+            : MarkdownRenderer.attributedString(
+                from: descriptionSourceText,
                 role: .body,
-                color: palette.primaryText,
+                textColor: palette.primaryText,
+                linkColor: palette.accent,
+                codeBackgroundColor: palette.subtleSurface,
                 compatibleWith: traitCollection
             )
-        curriculumLabel.attributedText = curriculumSourceText.isEmpty
+        let hasDescription = renderedDescription.map {
+            !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? false
+        descriptionTextView.attributedText = hasDescription ? renderedDescription : nil
+        descriptionTextView.isHidden = !hasDescription
+        descriptionTextView.invalidateIntrinsicContentSize()
+
+        let renderedCurriculum = curriculumSourceText.isEmpty
             ? nil
-            : AppTheme.Typography.attributedProse(
-                curriculumSourceText,
+            : MarkdownRenderer.attributedString(
+                from: curriculumSourceText,
                 role: .body,
-                color: palette.primaryText,
+                textColor: palette.primaryText,
+                linkColor: palette.accent,
+                codeBackgroundColor: palette.subtleSurface,
                 compatibleWith: traitCollection
             )
+        let hasCurriculum = renderedCurriculum.map {
+            !$0.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? false
+        divider.isHidden = isDesignSystemEnabled && !hasCurriculum
+        curriculumTitleLabel.isHidden = !hasCurriculum
+        curriculumTextView.attributedText = hasCurriculum ? renderedCurriculum : nil
+        curriculumTextView.isHidden = !hasCurriculum
+        curriculumTextView.invalidateIntrinsicContentSize()
+    }
+
+    private static func makeMarkdownTextView(linkColor: UIColor) -> UITextView {
+        let textView = UITextView()
+        textView.isEditable = false
+        textView.isScrollEnabled = false
+        textView.isSelectable = true
+        textView.dataDetectorTypes = []
+        textView.textContainerInset = .zero
+        textView.textContainer.lineFragmentPadding = 0
+        textView.backgroundColor = .clear
+        textView.adjustsFontForContentSizeCategory = true
+        textView.linkTextAttributes = [
+            .foregroundColor: linkColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue
+        ]
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        return textView
     }
 }

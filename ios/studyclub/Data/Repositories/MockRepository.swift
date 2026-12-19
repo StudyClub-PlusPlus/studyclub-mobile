@@ -52,7 +52,9 @@ struct MockRepository: RepositoryProtocol {
     private static let defaultStudy = Study(
         id: "1", category: .software, title: "UIKit 아키텍처 같이 읽기",
         summary: "작은 예제를 만들며 MVVM과 Repository의 책임을 함께 정리해요.",
-        participantCount: 5, capacity: 8, phase: .recruiting, closingSoon: false
+        participantCount: 5, capacity: 8, phase: .recruiting, closingSoon: false,
+        schedule: "매주 목 20:00",
+        recruitmentTimeZoneLabel: "한국 / 미국 서부"
     )
 
     // Public search also includes studies absent from the recruiting browse list.
@@ -89,7 +91,69 @@ struct MockRepository: RepositoryProtocol {
         )
     }
 
-    private static let defaultDetail = makeDetail(study: defaultStudy, category: .software, curriculum: "의존성 역전\nSwift Concurrency\n테스트 가능한 ViewModel")
+    private static let defaultDetail = StudyDetail(
+        id: defaultStudy.id,
+        title: defaultStudy.title,
+        description: """
+        ## 스터디 소개
+        작은 예제를 만들며 **MVVM**과 *Repository* 경계를 함께 정리해요. `Domain`은 외부 프레임워크 없이 순수하게 유지합니다.
+
+        - 매주 핵심 챕터 발제 및 코드 리뷰
+        - PR 템플릿과 [공식 문서 가이드](https://developer.apple.com/documentation/uikit) 참고
+        - ~~불필요한 추상화~~ 대신 테스트 가능한 구조 지향
+
+        1. 사전 아티클 읽기
+        2. 실습 PR 제출 및 상호 리뷰
+        """,
+        category: .software,
+        studyKind: .study,
+        thumbnailURL: nil,
+        status: .open,
+        recruitStatus: .recruiting,
+        curriculum: """
+        ### 주차별 진행
+        1. **레이어 경계**와 `RepositoryProtocol` 설계
+        2. `DetailViewModel` 상태 전이 및 동시성 검증
+        3. Dynamic Type과 UIKit 오토레이아웃
+
+        ```swift
+        protocol RepositoryProtocol: Sendable {
+            func fetchStudy(id: Study.ID) async throws -> StudyDetail
+        }
+        ```
+        """,
+        capacity: defaultStudy.capacity,
+        recruitDeadlineAt: Date(timeIntervalSince1970: 1_790_812_800),
+        startAt: Date(timeIntervalSince1970: 1_791_990_000),
+        endAt: Date(timeIntervalSince1970: 1_797_260_400),
+        phase: .recruiting,
+        canApply: true,
+        displayTimeZone: "Asia/Seoul",
+        schedule: "매주 목 20:00",
+        recruitmentTimeZoneLabel: "한국 / 미국 서부",
+        endDate: "2026-12-14",
+        startAtFormatted: FormattedInstant(
+            instant: "2026-10-14T15:00:00Z",
+            displayTimeZone: "Asia/Seoul",
+            localDate: "2026-10-15",
+            localTime: "00:00",
+            clock24: true,
+            abbreviation: "KST",
+            offsetLabel: "UTC+09:00",
+            dDay: nil
+        ),
+        kickoffAt: Date(timeIntervalSince1970: 1_791_630_000),
+        kickoffAtFormatted: FormattedInstant(
+            instant: "2026-10-10T11:00:00Z",
+            displayTimeZone: "Asia/Seoul",
+            localDate: "2026-10-10",
+            localTime: "20:00",
+            clock24: true,
+            abbreviation: "KST",
+            offsetLabel: "UTC+09:00",
+            dDay: nil
+        )
+    )
 
     private static let details: [Study.ID: StudyDetail] = [
         "1": defaultDetail,

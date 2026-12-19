@@ -2,6 +2,13 @@ import Combine
 import UIKit
 
 final class SearchResultsViewController: UIViewController {
+    static let phaseFilterOptions: [(StudyPhase?, String)] = [
+        (nil, "전체"),
+        (.recruiting, "모집 중"),
+        (.ongoing, "진행 중"),
+        (.closed, "종료")
+    ]
+
     private enum Section { case results }
     private let viewModel: StudySearchViewModel
     var onSelectStudy: ((Study.ID) -> Void)?
@@ -167,7 +174,7 @@ final class SearchResultsViewController: UIViewController {
     }
 
     private func updateFilters() {
-        let phases: [(StudyPhase?, String)] = [(nil, "전체"), (.recruiting, "모집 중"), (.ongoing, "진행 중"), (.closed, "종료")]
+        let phases = Self.phaseFilterOptions
         phaseButton.menu = UIMenu(title: "상태", children: phases.map { phase, title in
             UIAction(title: title, state: viewModel.query.phase == phase ? .on : .off) { [weak self] _ in
                 self?.viewModel.selectPhase(phase)
