@@ -6,7 +6,7 @@ final class StudyResponseValidationTests: XCTestCase {
 
     private func detail(id: String) -> StudyDetail {
         StudyDetail(id: id, title: "Study", description: "Description", category: .software,
-                    studyKind: .study, thumbnailURL: nil, deliveryFormat: .online,
+                    studyKind: .study, thumbnailURL: nil,
                     status: .open, recruitStatus: .recruiting, curriculum: "", capacity: 4,
                     recruitDeadlineAt: nil, startAt: nil, endAt: nil)
     }

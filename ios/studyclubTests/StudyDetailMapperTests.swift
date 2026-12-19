@@ -33,7 +33,6 @@ final class StudyDetailMapperTests: XCTestCase {
         XCTAssertEqual(detail.id, "42")
         XCTAssertEqual(detail.category, .software)
         XCTAssertEqual(detail.studyKind, .study)
-        XCTAssertEqual(detail.deliveryFormat, .online)
         XCTAssertEqual(detail.recruitStatus, .recruiting)
         XCTAssertEqual(detail.capacity, 20)
         XCTAssertNotNil(detail.startAt)
@@ -76,7 +75,6 @@ final class StudyDetailMapperTests: XCTestCase {
             category: category,
             studyKind: .study,
             thumbnailURL: thumbnailURL,
-            deliveryFormat: .online,
             status: status,
             recruitStatus: recruitStatus,
             curriculum: curriculum,

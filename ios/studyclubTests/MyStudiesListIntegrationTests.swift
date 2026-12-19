@@ -93,14 +93,112 @@ final class MyStudiesListIntegrationTests: XCTestCase {
         XCTAssertTrue(model.items.isEmpty)
     }
 
+    func testAllDeletedStudiesTransitionToEmptyState() async {
+        let repository = ControlledMyStudiesRepository()
+        let model = makeModel(repository)
+        await repository.waitForRequests(1)
+        await repository.complete(0, .success([study("12", status: .deleted)]))
+        await waitUntil { model.state == .empty }
+        XCTAssertTrue(model.items.isEmpty)
+    }
+
+    func testDecodedKickoffAndPausedUpcomingDisplayCardsAndDeletedOnRefreshClearsSelection() async throws {
+        let initialJSON = """
+        {
+          "items": [
+            {
+              "studyId": 101,
+              "title": "킥오프 스터디",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "UPCOMING",
+              "participantStatus": "PAUSED",
+              "participantRole": "LEADER",
+              "captain": true,
+              "meetings": [
+                {
+                  "meetingId": 500,
+                  "sequence": 0,
+                  "scheduledAt": "2026-09-02T11:00:00Z",
+                  "startAt": null,
+                  "endAt": null,
+                  "attendanceStatus": null,
+                  "countedInRate": false
+                }
+              ]
+            },
+            {
+              "studyId": 102,
+              "title": "일반 스터디",
+              "category": "ALGORITHM",
+              "studyKind": "STUDY",
+              "relation": "ONGOING",
+              "participantStatus": "ACTIVE",
+              "participantRole": "MEMBER",
+              "meetings": []
+            }
+          ]
+        }
+        """
+        let refreshedJSON = """
+        {
+          "items": [
+            {
+              "studyId": 101,
+              "title": "킥오프 스터디",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "WITHDRAWN",
+              "participantStatus": "DELETED",
+              "participantRole": "LEADER",
+              "captain": true,
+              "meetings": []
+            },
+            {
+              "studyId": 102,
+              "title": "일반 스터디",
+              "category": "ALGORITHM",
+              "studyKind": "STUDY",
+              "relation": "ONGOING",
+              "participantStatus": "ACTIVE",
+              "participantRole": "MEMBER",
+              "meetings": []
+            }
+          ]
+        }
+        """
+
+        let initialStudies = try JSONDecoder().decode(MyStudyListResponseDTO.self, from: Data(initialJSON.utf8)).toDomain()
+        let refreshedStudies = try JSONDecoder().decode(MyStudyListResponseDTO.self, from: Data(refreshedJSON.utf8)).toDomain()
+
+        let repository = ControlledMyStudiesRepository()
+        let model = makeModel(repository)
+        await repository.waitForRequests(1)
+        await repository.complete(0, .success(initialStudies))
+        await waitUntil { model.state == .content }
+        XCTAssertEqual(model.items.map(\.id), ["101", "102"])
+        XCTAssertEqual(model.items.map(\.memberText), ["캡틴", "크루"])
+        XCTAssertEqual(model.items.map(\.statusText), ["시작 전", "참여 중"])
+        XCTAssertEqual(model.selectedStudyID("101"), "101")
+
+        model.refresh()
+        await repository.waitForRequests(2)
+        await repository.complete(1, .success(refreshedStudies))
+        await waitUntil { !model.isRefreshing }
+        XCTAssertEqual(model.state, .content)
+        XCTAssertEqual(model.items.map(\.id), ["102"])
+        XCTAssertNil(model.selectedStudyID("101"))
+        XCTAssertEqual(model.selectedStudyID("102"), "102")
+    }
+
     private func makeModel(_ repository: ControlledMyStudiesRepository) -> MyStudiesListViewModel {
         MyStudiesListViewModel(repository: repository, isFeatureEnabled: true, member: Member(nickname: "회원"))
     }
 
-    private func study(_ id: String) -> MyStudy {
+    private func study(_ id: String, status: ParticipantStatus = .active) -> MyStudy {
         MyStudy(id: id, title: "스터디 \(id)", category: .software, studyKind: .study,
-                startAt: nil, endAt: nil, relation: .ongoing, participantStatus: .active,
-                participantRole: .member, discordChannelUrl: nil, driveUrl: nil,
+                startAt: nil, endAt: nil, relation: .ongoing, participantStatus: status,
+                participantRole: .member, captain: false, discordChannelUrl: nil, driveUrl: nil,
                 attendanceRate: nil, meetings: [])
     }
 

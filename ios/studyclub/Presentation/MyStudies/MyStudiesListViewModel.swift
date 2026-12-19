@@ -112,7 +112,8 @@ final class MyStudiesListViewModel {
                 guard !Task.isCancelled, let self else { return }
                 self.requestTask = nil
                 self.isRefreshing = false
-                self.update(state: studies.isEmpty ? .empty : .content, items: studies.map(Self.card))
+                let visibleStudies = studies.filter { $0.participantStatus != .deleted }
+                self.update(state: visibleStudies.isEmpty ? .empty : .content, items: visibleStudies.map(Self.card))
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.requestTask = nil
@@ -145,13 +146,16 @@ final class MyStudiesListViewModel {
         case .upcoming: relation = "시작 전"
         case .ongoing: relation = "참여 중"
         case .completed: relation = "완주"
-        case .withdrawn: relation = "참여 종료"
+        case .withdrawn: relation = "참여 중단"
         }
         let role: String
-        switch study.participantRole {
-        case .member: role = "멤버"
-        case .leader: role = "리더"
-        case .coLeader: role = "공동 리더"
+        if study.captain {
+            role = "캡틴"
+        } else {
+            switch study.participantRole {
+            case .member: role = "크루"
+            case .leader: role = "네비게이터"
+            }
         }
         return .init(id: study.id, category: study.category.displayText, title: study.title,
                      summary: "", memberText: role, statusText: relation)

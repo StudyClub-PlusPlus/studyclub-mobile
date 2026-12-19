@@ -476,7 +476,6 @@ final class DetailTypographyLayoutTests: XCTestCase {
             category: .software,
             studyKind: .study,
             thumbnailURL: nil,
-            deliveryFormat: .online,
             status: .open,
             recruitStatus: .recruiting,
             curriculum: curriculum,
