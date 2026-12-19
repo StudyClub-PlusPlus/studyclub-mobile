@@ -1,6 +1,6 @@
 # Adding an iOS Feature
 
-1. Write or update the product state and navigation contract under `docs/product/`.
+1. Write or update the feature spec under `specs/<feature>/spec.md` (see [specs/README.md](../../specs/README.md)).
 2. Add Domain models and repository methods only for stable application meaning.
 3. Add DTOs, mappers, clients, and repository implementation changes inside Data.
 4. Add Presentation ViewState, ViewModel, UIKit view/controller.

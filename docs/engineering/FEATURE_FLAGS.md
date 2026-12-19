@@ -26,7 +26,7 @@ The `auth.google-login` definition is Ready (default ON). Despite its name, it g
 
 ## My Studies list · SC65
 
-`study.my-studies` is Ready (default ON in normal Debug/Release and STAGE). SC65 registers the definition only; it adds no screen, navigation or API request. The existing development catalog, persisted overrides and reset behavior apply in both build configurations. Repository mode selection is unchanged. SC66/SC67 prepare the View and API, and SC68 owns their connection and side-effect guards. SC69 records the user’s 2026-10-30 Ready decision and its evidence limits in [the rollout record](../product/MY_STUDIES_READY_GATE.md). Calendar work is outside this flag's current scope.
+`study.my-studies` is Ready (default ON in normal Debug/Release and STAGE). SC65 registers the definition only; it adds no screen, navigation or API request. The existing development catalog, persisted overrides and reset behavior apply in both build configurations. Repository mode selection is unchanged. SC66/SC67 prepare the View and API, and SC68 owns their connection and side-effect guards. See [내 스터디 스펙](../../specs/my-studies/spec.md) for the consolidated feature spec and Ready rollout limits. Calendar work is outside this flag's current scope.
 
 ## Discord link · #83
 

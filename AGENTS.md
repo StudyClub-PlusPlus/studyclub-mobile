@@ -5,9 +5,9 @@ This file is the short entry point for AI-assisted work in this repository.
 ## Before work
 
 1. Read this file.
-2. Open [the engineering index](docs/engineering/INDEX.md).
+2. Open [the engineering index](docs/engineering/INDEX.md) and [the mobile specs index](specs/README.md).
 3. Read the documents listed for the task. Do not load unrelated engineering or feature documents.
-4. Read the relevant product/API contract. For UI work, also read `DESIGN.md`.
+4. Read the relevant feature spec (`specs/<feature>/spec.md`) and its linked backend contract. For UI work, also read `DESIGN.md`.
 5. Follow [the task workflow](docs/engineering/TASK_WORKFLOW.md) for the mandatory one-commit PR, squash merge, and branch update rules. Before implementation, verify the matching Notion issue and work branch. If no issue exists, create or reuse one and prepare its branch first. Use the installed `notion-ticket-branch` workflow when available; otherwise follow `docs/engineering/TASK_WORKFLOW.md`.
 
 ## Stable boundaries

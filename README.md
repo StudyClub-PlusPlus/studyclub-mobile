@@ -99,7 +99,7 @@ iOS는 다음 기준으로 구성합니다.
 - [화면 상태 처리 기준](docs/engineering/UI_STATE_POLICY.md)
 - [기능 추가 가이드](docs/engineering/FEATURE_GUIDE.md)
 - [테스트 기준](docs/engineering/TESTING.md)
-- [개발 설정 동작](docs/product/DEVELOPMENT_SETTINGS_SPEC.md)
+- [개발 설정 스펙](specs/dev-settings/spec.md)
 - [Feature Flag 추가·승격·삭제](docs/engineering/FEATURE_FLAGS.md)
 
 ## iOS 실행
@@ -127,6 +127,6 @@ Android 프로젝트가 생기면 `ios/`와 `android/`는 각각 따로 빌드�
 - [AI 작업 가이드](AGENTS.md)
 - [디자인 가이드](DESIGN.md)
 - [AI 작업 인수인계 기준](docs/engineering/AI_HANDOFF.md)
-- [Main / Detail 화면 동작 정리](docs/product/MAIN_DETAIL_SPEC.md)
+- [스터디 둘러보기 스펙](specs/study-browse/spec.md) · [스터디 상세 스펙](specs/study-detail/spec.md)
 
 지금은 작은 iOS 예제로 구조를 확인하는 단계입니다. 기능이 늘어나더라도 미리 큰 공통 모듈을 만들기보다, 실제로 반복되는 문제가 생겼을 때 필요한 만큼만 구조를 확장합니다.
