@@ -2,25 +2,32 @@ import Alamofire
 import Foundation
 
 struct Repository: RepositoryProtocol {
-    private let client = StudyAPIClient()
+    private let client: StudyAPIClient
     private let authorization: DefaultAuthRepository?
     private let isListAPIEnabled: Bool
     private let isDetailAPIEnabled: Bool
     private let isMyStudiesAPIEnabled: Bool
     private let isSearchEnabled: Bool
+    private let isStudyApplicationEnabled: @Sendable () -> Bool
 
     init(
         isListAPIEnabled: Bool = DevelopmentSettingsStore().isEnabled(FeatureFlag.studyListAPI.definition),
         isDetailAPIEnabled: Bool = DevelopmentSettingsStore().isEnabled(FeatureFlag.studyDetailAPI.definition),
         authorization: DefaultAuthRepository? = nil,
         isMyStudiesAPIEnabled: Bool = DevelopmentSettingsStore().isEnabled(FeatureFlag.myStudies.definition),
-        isSearchEnabled: Bool = DevelopmentSettingsStore().isEnabled(FeatureFlag.studySearch.definition)
+        isSearchEnabled: Bool = DevelopmentSettingsStore().isEnabled(FeatureFlag.studySearch.definition),
+        isStudyApplicationEnabled: @escaping @Sendable () -> Bool = {
+            DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition)
+        },
+        client: StudyAPIClient = StudyAPIClient()
     ) {
+        self.client = client
         self.isListAPIEnabled = isListAPIEnabled
         self.isDetailAPIEnabled = isDetailAPIEnabled
         self.authorization = authorization
         self.isMyStudiesAPIEnabled = isMyStudiesAPIEnabled
         self.isSearchEnabled = isSearchEnabled
+        self.isStudyApplicationEnabled = isStudyApplicationEnabled
     }
 
     func searchStudies(query: StudySearchQuery, offset: Int) async throws -> StudyPage {
@@ -104,6 +111,77 @@ struct Repository: RepositoryProtocol {
             throw mapError(error)
         }
     }
+
+    func fetchMyApplicationStatus(studyID: Study.ID) async throws -> MyApplicationStatus {
+        let response = try await withApplicationAuthorization(studyID: studyID) { token in
+            try await self.client.fetchMyApplicationStatus(studyID: studyID, accessToken: token)
+        }
+        return try mapApplicationResponse { try response.toDomain() }
+    }
+
+    func fetchApplicationForm(studyID: Study.ID) async throws -> ApplicationForm {
+        try Task.checkCancellation()
+        guard isStudyApplicationEnabled() else { throw StudyApplicationError.featureUnavailable }
+        try StudyApplicationErrorMapper.validateStudyID(studyID)
+        do {
+            let response = try await client.fetchApplicationForm(studyID: studyID)
+            try Task.checkCancellation()
+            let form = try response.toDomain()
+            guard form.studyID == studyID else { throw StudyApplicationError.invalidData }
+            return form
+        } catch {
+            throw mapApplicationError(error)
+        }
+    }
+
+    func submitApplication(studyID: Study.ID, submission: ApplicationSubmission) async throws {
+        let body = submission.toDTO()
+        try await withApplicationAuthorization(studyID: studyID) { token in
+            try await self.client.submitApplication(studyID: studyID, accessToken: token, body: body)
+        }
+    }
+
+    private func withApplicationAuthorization<Value: Sendable>(
+        studyID: Study.ID,
+        _ operation: @escaping @Sendable (String) async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        guard isStudyApplicationEnabled() else { throw StudyApplicationError.featureUnavailable }
+        try StudyApplicationErrorMapper.validateStudyID(studyID)
+        guard let authorization else { throw StudyApplicationError.unauthorized }
+        do {
+            let result = try await authorization.withAuthorization { token in
+                try Task.checkCancellation()
+                // Checked only before sending so an already-committed response (e.g. 201) is never masked.
+                guard self.isStudyApplicationEnabled() else {
+                    throw StudyApplicationError.featureUnavailable
+                }
+                do {
+                    return try await operation(token)
+                } catch StudyApplicationError.unauthorized {
+                    // Block token refresh and session invalidation if the flag flipped OFF while in flight.
+                    guard self.isStudyApplicationEnabled() else {
+                        throw StudyApplicationError.featureUnavailable
+                    }
+                    throw AuthRemoteError.unauthorized
+                } catch {
+                    throw self.mapApplicationError(error)
+                }
+            }
+            try Task.checkCancellation()
+            return result
+        } catch {
+            throw mapApplicationError(error)
+        }
+    }
+
+    private func mapApplicationResponse<Value>(_ transform: () throws -> Value) throws -> Value {
+        do {
+            return try transform()
+        } catch {
+            throw mapApplicationError(error)
+        }
+    }
 }
 
 extension Repository {
@@ -139,5 +217,25 @@ extension Repository {
         guard study.id == expectedID else {
             throw RepositoryError.invalidData
         }
+    }
+
+    func mapApplicationError(_ error: any Error) -> any Error {
+        if let authError = error as? AuthError {
+            switch authError {
+            case .featureUnavailable: return StudyApplicationError.featureUnavailable
+            case .authenticationInvalid: return StudyApplicationError.unauthorized
+            default: return StudyApplicationError.unavailable
+            }
+        }
+        if let repositoryError = error as? RepositoryError {
+            switch repositoryError {
+            case .featureUnavailable: return StudyApplicationError.featureUnavailable
+            case .unauthorized: return StudyApplicationError.unauthorized
+            case .notFound: return StudyApplicationError.notFound
+            case .invalidData: return StudyApplicationError.invalidData
+            case .unavailable, .onboardingRequired: return StudyApplicationError.unavailable
+            }
+        }
+        return StudyAPIClient.classifyApplicationError(error)
     }
 }

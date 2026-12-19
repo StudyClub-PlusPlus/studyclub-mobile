@@ -14,7 +14,9 @@ enum RepositoryFactory {
                     isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) },
                     isDiscordLinkEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.discordLink.definition) }
                 ),
-                studies: MockRepository(),
+                studies: MockRepository(
+                    isStudyApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) }
+                ),
                 isMock: true
             )
         }
@@ -24,7 +26,8 @@ enum RepositoryFactory {
             auth: auth,
             studies: Repository(
                 authorization: auth,
-                isMyStudiesAPIEnabled: DevelopmentSettingsStore().isEnabled(FeatureFlag.myStudies.definition)
+                isMyStudiesAPIEnabled: DevelopmentSettingsStore().isEnabled(FeatureFlag.myStudies.definition),
+                isStudyApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) }
             ),
             isMock: false
         )
@@ -33,10 +36,14 @@ enum RepositoryFactory {
     static func makeStudyRepository() -> any RepositoryProtocol {
         #if DEBUG
         if DevelopmentSettingsStore().repositoryMode == .mock {
-            return MockRepository()
+            return MockRepository(
+                isStudyApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) }
+            )
         }
         #endif
-        return Repository()
+        return Repository(
+            isStudyApplicationEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition) }
+        )
     }
 
     static func makeListRepository() -> any RepositoryProtocol {

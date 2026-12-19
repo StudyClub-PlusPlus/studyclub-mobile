@@ -2,6 +2,76 @@
 import Foundation
 
 struct MockRepository: RepositoryProtocol {
+    private final class ApplicationMockStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var statuses: [Study.ID: MyApplicationStatus] = [:]
+        private var nextApplicationID = 100
+
+        func status(for studyID: Study.ID) -> MyApplicationStatus {
+            lock.lock()
+            defer { lock.unlock() }
+            return statuses[studyID] ?? MyApplicationStatus(
+                applied: false,
+                applicationID: nil,
+                submittedAt: nil,
+                withdrawn: false
+            )
+        }
+
+        func submit(
+            study: Study,
+            form: ApplicationForm,
+            submission: ApplicationSubmission
+        ) throws {
+            lock.lock()
+            defer { lock.unlock() }
+            let current = statuses[study.id] ?? MyApplicationStatus(
+                applied: false,
+                applicationID: nil,
+                submittedAt: nil,
+                withdrawn: false
+            )
+            if current.withdrawn {
+                throw StudyApplicationError.studyWithdrawn
+            }
+            if current.applied {
+                throw StudyApplicationError.conflict(.alreadyApplied)
+            }
+            if study.phase != .recruiting {
+                throw StudyApplicationError.conflict(.recruitmentClosed)
+            }
+            if let submittedVersion = submission.questionVersion,
+               submittedVersion != form.questionVersion {
+                throw StudyApplicationError.formChanged
+            }
+            if let firstIssue = submission.validate(against: form).first {
+                throw StudyApplicationError.invalidInput(
+                    field: firstIssue.fieldKey,
+                    reason: firstIssue.reason.rawValue
+                )
+            }
+            let id = String(nextApplicationID)
+            nextApplicationID += 1
+            statuses[study.id] = MyApplicationStatus(
+                applied: true,
+                applicationID: id,
+                submittedAt: Date(),
+                withdrawn: false
+            )
+        }
+    }
+
+    private let isStudyApplicationEnabled: @Sendable () -> Bool
+    private let applicationStore = ApplicationMockStore()
+
+    init(
+        isStudyApplicationEnabled: @escaping @Sendable () -> Bool = {
+            DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition)
+        }
+    ) {
+        self.isStudyApplicationEnabled = isStudyApplicationEnabled
+    }
+
     func searchStudies(query: StudySearchQuery, offset: Int) async throws -> StudyPage {
         let matches = (Self.studies + [Self.closedStudy]).filter { study in
             (query.phase == nil || study.phase == query.phase)
@@ -48,6 +118,92 @@ struct MockRepository: RepositoryProtocol {
                     attendanceRate: nil, meetings: [])
         ]
     }
+
+    func fetchMyApplicationStatus(studyID: Study.ID) async throws -> MyApplicationStatus {
+        guard isStudyApplicationEnabled() else { throw StudyApplicationError.featureUnavailable }
+        guard Self.sampleStudy(id: studyID) != nil else { throw StudyApplicationError.notFound }
+        return applicationStore.status(for: studyID)
+    }
+
+    func fetchApplicationForm(studyID: Study.ID) async throws -> ApplicationForm {
+        guard isStudyApplicationEnabled() else { throw StudyApplicationError.featureUnavailable }
+        guard let study = Self.sampleStudy(id: studyID) else { throw StudyApplicationError.notFound }
+        return Self.sampleForm(for: study)
+    }
+
+    func submitApplication(studyID: Study.ID, submission: ApplicationSubmission) async throws {
+        guard isStudyApplicationEnabled() else { throw StudyApplicationError.featureUnavailable }
+        guard let study = Self.sampleStudy(id: studyID) else { throw StudyApplicationError.notFound }
+        let form = Self.sampleForm(for: study)
+        try applicationStore.submit(study: study, form: form, submission: submission)
+    }
+
+    private static func sampleForm(for study: Study) -> ApplicationForm {
+        let recruitDeadline = study.phase == .recruiting
+            // Fixed future deadline (2030-01-01T00:00:00Z) so mock recruiting forms remain submittable.
+            ? Date(timeIntervalSince1970: 1_893_456_000)
+            // Fixed past deadline (2026-01-01T00:00:00Z) matching closed mock studies.
+            : Date(timeIntervalSince1970: 1_767_225_600)
+        return ApplicationForm(
+            studyID: study.id,
+            title: "\(study.title) 신청",
+            description: "매주 함께 학습하고 작은 결과물을 공유하는 스터디예요.",
+            schedule: study.schedule,
+            recruitDeadline: recruitDeadline,
+            category: study.category.rawValue,
+            summary: study.summary,
+            detail: Self.details[study.id]?.description ?? study.summary,
+            questions: Self.sampleApplicationQuestions,
+            questionVersion: "mock-v1"
+        )
+    }
+
+    private static func sampleStudy(id: Study.ID) -> Study? {
+        (studies + [closedStudy]).first { $0.id == id }
+    }
+
+    private static let sampleApplicationQuestions: [ApplicationQuestion] = [
+        ApplicationQuestion(
+            id: "goal",
+            label: "이번 스터디에서 얻고 싶은 목표",
+            type: .text,
+            required: true,
+            placeholder: "예: UIKit과 Repository 경계를 직접 설계해 보기",
+            showInRoster: true
+        ),
+        ApplicationQuestion(
+            id: "motivation",
+            label: "지원 동기와 관련 경험",
+            type: .textarea,
+            required: true,
+            placeholder: "자유롭게 작성해 주세요.",
+            description: "길지 않아도 괜찮아요."
+        ),
+        ApplicationQuestion(
+            id: "level",
+            label: "현재 학습 수준",
+            type: .radio,
+            required: true,
+            options: ["입문", "기초", "중급"],
+            allowOther: true
+        ),
+        ApplicationQuestion(
+            id: "interests",
+            label: "관심 있는 주제",
+            type: .checkbox,
+            required: false,
+            options: ["아키텍처", "테스트", "동시성"],
+            allowOther: true
+        ),
+        ApplicationQuestion(
+            id: "track",
+            label: "선호 참여 방식",
+            type: .select,
+            required: true,
+            options: ["발제 참여", "실습 중심", "토론 중심"],
+            allowOther: false
+        )
+    ]
 
     private static let defaultStudy = Study(
         id: "1", category: .software, title: "UIKit 아키텍처 같이 읽기",
