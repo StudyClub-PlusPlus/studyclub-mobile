@@ -20,6 +20,9 @@ final class MainTabBarController: UITabBarController {
 
     private func presentProfile(startLogin: Bool) {
         guard isMyPageEnabled, let accountViewModel, presentedViewController == nil else { return }
+        accountViewModel.updateDiscordLinkVisibility(
+            isEnabled: DevelopmentSettingsStore().isEnabled(FeatureFlag.discordLink.definition)
+        )
         let controller = MyPageViewController(viewModel: accountViewModel)
         controller.navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .close, target: self, action: #selector(closeProfile)

@@ -15,6 +15,12 @@ final class SettingAccountViewModel {
 
     enum Presentation: Equatable { case none, login, signup }
 
+    enum DiscordLinkState: Equatable {
+        case hidden
+        case unlinked(guidance: String, isBusy: Bool, errorMessage: String?)
+        case linked(displayName: String, isBusy: Bool, errorMessage: String?)
+    }
+
     private let repository: any AuthRepository
     private let allowsConsentAndSubmit: Bool
     private let isMock: Bool
@@ -22,27 +28,38 @@ final class SettingAccountViewModel {
     private let deviceTimeZone: String
     private let stateSubject: CurrentValueSubject<State, Never>
     private let presentationSubject: CurrentValueSubject<Presentation, Never>
+    private let discordLinkStateSubject: CurrentValueSubject<DiscordLinkState, Never>
     private var accountTask: Task<Void, Never>?
+    private var discordTask: Task<Void, Never>?
     private var sharedRecheckRequested = false
     /// Identity of the task that may still change account state.
     private var operationID: UUID?
+    private var discordOperationID: UUID?
     /// Root invalidation may publish only while this value is still current.
     private var invalidateToken: UUID?
     /// The last `discardPendingSignup()` failed, so retry repeats that cleanup.
     private var discardFailed = false
+    private var currentMember: Member?
+    private(set) var currentMemberSessionToken: UUID?
+    private var discordErrorMessage: String?
     /// Login cleanup stays on the sheet until discard succeeds. Close dismisses only after that.
     private enum LoginCleanup { case cancel, close }
+    private enum DiscordOperation { case refresh, unlink }
     private var loginCleanup: LoginCleanup?
+    private var activeDiscordOperation: DiscordOperation?
     private let cleanupBlockedSubject: CurrentValueSubject<Bool, Never>
     private(set) var cleanupBlocked: Bool
 
     private(set) var state: State
     private(set) var isFeatureEnabled: Bool
+    private(set) var isDiscordLinkEnabled: Bool
+    private(set) var discordLinkState: DiscordLinkState
     private(set) var presentation: Presentation
     private(set) var loginViewModel: LoginViewModel?
     private(set) var onboardingViewModel: OnboardingViewModel?
     var statePublisher: AnyPublisher<State, Never> { stateSubject.eraseToAnyPublisher() }
     var presentationPublisher: AnyPublisher<Presentation, Never> { presentationSubject.eraseToAnyPublisher() }
+    var discordLinkStatePublisher: AnyPublisher<DiscordLinkState, Never> { discordLinkStateSubject.eraseToAnyPublisher() }
     var cleanupBlockedPublisher: AnyPublisher<Bool, Never> { cleanupBlockedSubject.eraseToAnyPublisher() }
 
     var nickname: String? {
@@ -52,16 +69,47 @@ final class SettingAccountViewModel {
         }
     }
 
+    var canOpenDiscordLinkWeb: Bool {
+        guard isFeatureEnabled, isDiscordLinkEnabled, !isBusy, currentMemberSessionToken != nil,
+              case .unlinked(_, isBusy: false, _) = discordLinkState else {
+            return false
+        }
+        return true
+    }
+
+    var allowsDiscordUnlink: Bool {
+        guard isFeatureEnabled, isDiscordLinkEnabled, !isBusy, currentMemberSessionToken != nil,
+              case .linked(_, isBusy: false, _) = discordLinkState else {
+            return false
+        }
+        return true
+    }
+
+    var discordBusyMessage: String? {
+        switch activeDiscordOperation {
+        case .refresh:
+            return "Discord 연결 상태를 확인하고 있어요…"
+        case .unlink:
+            return "Discord 연결을 해제하고 있어요…"
+        case .none:
+            return nil
+        }
+    }
+
     convenience init() {
         let repositories = RepositoryFactory.makeMemberRepositories()
+        let settings = DevelopmentSettingsStore()
         self.init(
             repository: repositories.auth,
-            isFeatureEnabled: DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition),
+            isFeatureEnabled: settings.isEnabled(FeatureFlag.googleLogin.definition),
+            isDiscordLinkEnabled: settings.isEnabled(FeatureFlag.discordLink.definition),
             isMock: repositories.isMock
         )
     }
 
-    init(repository: any AuthRepository, isFeatureEnabled: Bool, allowsConsentAndSubmit: Bool = AuthDocuments().allowsConsentAndSubmit,
+    init(repository: any AuthRepository, isFeatureEnabled: Bool,
+         isDiscordLinkEnabled: Bool = false,
+         allowsConsentAndSubmit: Bool = AuthDocuments().allowsConsentAndSubmit,
          isMock: Bool = false, timeZoneCatalog: TimeZoneCatalog = .default, deviceTimeZone: String = TimeZone.current.identifier) {
         self.repository = repository
         #if DEBUG
@@ -73,19 +121,25 @@ final class SettingAccountViewModel {
         self.timeZoneCatalog = timeZoneCatalog
         self.deviceTimeZone = deviceTimeZone
         self.isFeatureEnabled = isFeatureEnabled
+        self.isDiscordLinkEnabled = isDiscordLinkEnabled
         let initial: State = isFeatureEnabled ? .checking : .hidden
         state = initial
+        discordLinkState = .hidden
         presentation = .none
         cleanupBlocked = false
         stateSubject = CurrentValueSubject(initial)
         presentationSubject = CurrentValueSubject(.none)
+        discordLinkStateSubject = CurrentValueSubject(.hidden)
         cleanupBlockedSubject = CurrentValueSubject(false)
         if isFeatureEnabled {
             beginRestore(droppingPendingWork: false)
         }
     }
 
-    deinit { accountTask?.cancel() }
+    deinit {
+        accountTask?.cancel()
+        discordTask?.cancel()
+    }
 
     func updateFeatureVisibility(isEnabled: Bool) {
         guard isEnabled != isFeatureEnabled else { return }
@@ -94,10 +148,24 @@ final class SettingAccountViewModel {
             setCleanupBlocked(false)
             beginRestore(droppingPendingWork: true)
         } else {
+            cancelDiscordOperation()
+            currentMember = nil
+            currentMemberSessionToken = nil
+            discordErrorMessage = nil
             publish(.hidden)
             clearPresentedFlow()
             beginOffCleanup()
         }
+    }
+
+    func updateDiscordLinkVisibility(isEnabled: Bool) {
+        guard isEnabled != isDiscordLinkEnabled else { return }
+        isDiscordLinkEnabled = isEnabled
+        if !isEnabled {
+            cancelDiscordOperation()
+            discordErrorMessage = nil
+        }
+        publishDiscordState()
     }
 
     func allows(_ action: Action) -> Bool {
@@ -111,6 +179,8 @@ final class SettingAccountViewModel {
 
     func invalidate() async throws {
         sharedRecheckRequested = false
+        cancelDiscordOperation()
+        currentMemberSessionToken = nil
         accountTask?.cancel()
         accountTask = nil
         operationID = nil
@@ -294,6 +364,9 @@ final class SettingAccountViewModel {
             do {
                 try await repository.logout()
                 guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
+                self.currentMember = nil
+                self.currentMemberSessionToken = nil
+                self.discordErrorMessage = nil
                 self.clearPresentedFlow()
                 self.publish(.guest)
             } catch is CancellationError {
@@ -309,10 +382,81 @@ final class SettingAccountViewModel {
         }
     }
 
+    func refreshAccount(expectedSessionToken: UUID? = nil) {
+        if let expectedSessionToken {
+            guard expectedSessionToken == currentMemberSessionToken else { return }
+        }
+        guard isFeatureEnabled, isDiscordLinkEnabled, case .member = state,
+              let sessionToken = currentMemberSessionToken, !isBusy, discordOperationID == nil else {
+            return
+        }
+        discordErrorMessage = nil
+        beginDiscordOperation(.refresh) { [weak self] operationID, repository in
+            do {
+                let refreshed = try await repository.refreshMember()
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken else { return }
+                guard self.isFeatureEnabled, self.isDiscordLinkEnabled else { return }
+                self.finishDiscordOperation(operationID)
+                if let refreshed {
+                    self.currentMember = refreshed
+                    self.discordErrorMessage = nil
+                    if case let .member(existingNickname) = self.state, existingNickname != refreshed.nickname {
+                        self.publish(.member(nickname: refreshed.nickname))
+                    } else {
+                        self.publishDiscordState()
+                    }
+                } else {
+                    self.currentMember = nil
+                    self.currentMemberSessionToken = nil
+                    self.discordErrorMessage = nil
+                    self.clearPresentedFlow()
+                    self.publish(.guest)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken else { return }
+                self.finishDiscordOperation(operationID)
+                self.applyDiscordError(error, defaultMessage: "Discord 연결 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.")
+            }
+        }
+    }
+
+    func unlinkDiscord() {
+        guard allowsDiscordUnlink else { return }
+        guard case let .member(nickname) = state, let sessionToken = currentMemberSessionToken else { return }
+        discordErrorMessage = nil
+        beginDiscordOperation(.unlink) { [weak self] operationID, repository in
+            do {
+                try await repository.unlinkDiscord()
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken else { return }
+                guard self.isFeatureEnabled, self.isDiscordLinkEnabled else { return }
+                self.finishDiscordOperation(operationID)
+                self.currentMember = Member(nickname: nickname)
+                self.discordErrorMessage = nil
+                self.publishDiscordState()
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken else { return }
+                self.finishDiscordOperation(operationID)
+                self.applyDiscordError(error, defaultMessage: "Discord 연결을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.")
+            }
+        }
+    }
+
     private var isBusy: Bool { accountTask?.isCancelled == false }
 
     private func beginRestore(droppingPendingWork: Bool) {
         guard isFeatureEnabled else { return }
+        cancelDiscordOperation()
+        currentMember = nil
+        currentMemberSessionToken = nil
+        discordErrorMessage = nil
         publish(.checking)
         clearPresentedFlow()
         begin { [weak self] operation, repository in
@@ -332,8 +476,14 @@ final class SettingAccountViewModel {
                 let member = try await repository.restoreSession()
                 guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
                 if let member {
+                    self.currentMember = member
+                    self.currentMemberSessionToken = UUID()
+                    self.discordErrorMessage = nil
                     self.publish(.member(nickname: member.nickname))
                 } else {
+                    self.currentMember = nil
+                    self.currentMemberSessionToken = nil
+                    self.discordErrorMessage = nil
                     self.publish(.guest)
                 }
             } catch is CancellationError {
@@ -348,6 +498,7 @@ final class SettingAccountViewModel {
     /// The repository is captured before the task waits. `self` is read again only after that wait,
     /// so a released owner can deinit and cancel the task instead of staying retained by it.
     private func begin(_ work: @escaping @MainActor (UUID, any AuthRepository) async -> Void) {
+        cancelDiscordOperation()
         accountTask?.cancel()
         invalidateToken = nil
         let operationID = UUID()
@@ -446,6 +597,10 @@ final class SettingAccountViewModel {
     }
 
     private func applyFeatureOff() {
+        cancelDiscordOperation()
+        currentMember = nil
+        currentMemberSessionToken = nil
+        discordErrorMessage = nil
         isFeatureEnabled = false
         discardFailed = false
         setCleanupBlocked(false)
@@ -514,6 +669,9 @@ final class SettingAccountViewModel {
     }
 
     private func finishMember(_ member: Member) {
+        currentMember = member
+        currentMemberSessionToken = UUID()
+        discordErrorMessage = nil
         clearPresentedFlow()
         publish(.member(nickname: member.nickname))
     }
@@ -527,11 +685,112 @@ final class SettingAccountViewModel {
     private func publish(_ state: State) {
         self.state = state
         stateSubject.send(state)
+        publishDiscordState()
     }
 
     private func publishPresentation(_ presentation: Presentation) {
         guard self.presentation != presentation else { return }
         self.presentation = presentation
         presentationSubject.send(presentation)
+    }
+
+    private func beginDiscordOperation(
+        _ operation: DiscordOperation,
+        _ work: @escaping @MainActor (UUID, any AuthRepository) async -> Void
+    ) {
+        discordTask?.cancel()
+        let operationID = UUID()
+        discordOperationID = operationID
+        activeDiscordOperation = operation
+        publishDiscordState()
+        let repository = repository
+        discordTask = Task { @MainActor [weak self] in
+            await work(operationID, repository)
+            guard let self, self.discordOperationID == operationID else { return }
+            self.finishDiscordOperation(operationID)
+            self.publishDiscordState()
+        }
+    }
+
+    private func isCurrentDiscordOperation(_ operationID: UUID) -> Bool {
+        discordOperationID == operationID && !Task.isCancelled
+    }
+
+    private func finishDiscordOperation(_ operationID: UUID) {
+        guard discordOperationID == operationID else { return }
+        discordTask = nil
+        discordOperationID = nil
+        activeDiscordOperation = nil
+    }
+
+    private func cancelDiscordOperation() {
+        discordTask?.cancel()
+        discordTask = nil
+        discordOperationID = nil
+        activeDiscordOperation = nil
+    }
+
+    private func applyDiscordError(_ error: Error, defaultMessage: String) {
+        switch error as? AuthError {
+        case .discordUnlinkBlocked:
+            discordErrorMessage = "참여 중인 스터디가 있어 Discord 연결을 해제할 수 없어요."
+            publishDiscordState()
+        case .authenticationInvalid:
+            currentMember = nil
+            currentMemberSessionToken = nil
+            discordErrorMessage = nil
+            clearPresentedFlow()
+            publish(.guest)
+        case .featureUnavailable:
+            if isFeatureEnabled {
+                isDiscordLinkEnabled = false
+                discordErrorMessage = nil
+                publishDiscordState()
+            } else {
+                applyFeatureOff()
+            }
+        case .connectionFailure:
+            discordErrorMessage = "연결을 확인하고 다시 시도해 주세요."
+            publishDiscordState()
+        default:
+            discordErrorMessage = defaultMessage
+            publishDiscordState()
+        }
+    }
+
+    private func publishDiscordState() {
+        let next = resolvedDiscordLinkState()
+        guard next != discordLinkState else { return }
+        discordLinkState = next
+        discordLinkStateSubject.send(next)
+    }
+
+    private func resolvedDiscordLinkState() -> DiscordLinkState {
+        guard isFeatureEnabled, isDiscordLinkEnabled, case let .member(nickname) = state, let member = currentMember else {
+            return .hidden
+        }
+        let isBusy = discordOperationID != nil
+        if member.discordLinked {
+            return .linked(
+                displayName: Self.discordDisplayName(for: member),
+                isBusy: isBusy,
+                errorMessage: discordErrorMessage
+            )
+        }
+        return .unlinked(
+            guidance: "웹에서 현재 계정(\(nickname))으로 로그인한 뒤 Discord를 연결해 주세요.",
+            isBusy: isBusy,
+            errorMessage: discordErrorMessage
+        )
+    }
+
+    private static func discordDisplayName(for member: Member) -> String {
+        if let handle = member.discordHandle?.trimmingCharacters(in: .whitespacesAndNewlines), !handle.isEmpty {
+            return handle.hasPrefix("@") ? handle : "@\(handle)"
+        }
+        if let nickname = member.discordNickname?.trimmingCharacters(in: .whitespacesAndNewlines), !nickname.isEmpty {
+            return nickname
+        }
+        return "연결됨"
     }
 }

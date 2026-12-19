@@ -557,6 +557,182 @@ final class AuthAndMyPageDensityTests: XCTestCase {
         )
     }
 
+    func testMyPageViewControllerDiscordCardFlagOffAndOnStatesLayoutAndDynamicType() async throws {
+        let width: CGFloat = 375
+        let window = makeHostWindow(width: width, height: 812)
+
+        // Flag OFF: Discord card is hidden and buttons collapse cleanly to 0 height.
+        let offRepo = DensityAuthRepositoryStub(
+            restoreResult: .success(Member(nickname: "수연", discordLinked: true, discordHandle: "su_discord"))
+        )
+        let offVM = SettingAccountViewModel(repository: offRepo, isFeatureEnabled: true, isDiscordLinkEnabled: false)
+        await waitUntil(offVM.state == .member(nickname: "수연"))
+
+        let offController = MyPageViewController(viewModel: offVM)
+        window.rootViewController = offController
+        offController.loadViewIfNeeded()
+        window.layoutIfNeeded()
+
+        let offButtons = allSubviews(of: UIButton.self, in: offController.view)
+        let offDiscordTitle = try XCTUnwrap(allSubviews(of: UILabel.self, in: offController.view).first { $0.text == "Discord" })
+        let offDiscordCard = try XCTUnwrap(offDiscordTitle.superview as? UIStackView)
+        XCTAssertTrue(offDiscordCard.isHidden)
+        XCTAssertEqual(offButtons.filter { !$0.isHidden }.map { $0.configuration?.title }, ["로그아웃"])
+
+        // Flag ON: unlinked -> linked -> blocked unlink error -> AXL Dynamic Type
+        let onRepo = DensityAuthRepositoryStub(restoreResult: .success(Member(nickname: "수연")))
+        onRepo.refreshResult = .success(Member(nickname: "수연", discordLinked: true, discordHandle: "su_discord"))
+        onRepo.unlinkResult = .failure(AuthError.discordUnlinkBlocked)
+
+        let onVM = SettingAccountViewModel(repository: onRepo, isFeatureEnabled: true, isDiscordLinkEnabled: true)
+        await waitUntil(onVM.state == .member(nickname: "수연"))
+
+        let onController = MyPageViewController(viewModel: onVM)
+        window.rootViewController = onController
+        onController.loadViewIfNeeded()
+        onController.traitOverrides.preferredContentSizeCategory = .large
+        onController.updateTraitsIfNeeded()
+        window.layoutIfNeeded()
+
+        let onButtons = allSubviews(of: UIButton.self, in: onController.view)
+        let linkButton = try XCTUnwrap(onButtons.first { $0.configuration?.title == "웹에서 연결하기" })
+        let refreshButton = try XCTUnwrap(onButtons.first { $0.configuration?.title == "상태 새로고침" })
+        let unlinkButton = try XCTUnwrap(onButtons.first { $0.configuration?.title == "연결 해제" })
+        let discordCard = try XCTUnwrap(linkButton.superview as? UIStackView)
+        let discordTitle = try XCTUnwrap(allSubviews(of: UILabel.self, in: discordCard).first { $0.text == "Discord" })
+        let unlinkedStatus = try XCTUnwrap(allSubviews(of: UILabel.self, in: discordCard).first { $0.text == "연결되지 않음" })
+        let guidanceLabel = try XCTUnwrap(
+            allSubviews(of: UILabel.self, in: discordCard).first {
+                $0.text == "웹에서 현재 계정(수연)으로 로그인한 뒤 Discord를 연결해 주세요."
+            }
+        )
+
+        XCTAssertFalse(discordCard.isHidden)
+        XCTAssertFalse(guidanceLabel.isHidden)
+        XCTAssertEqual(guidanceLabel.numberOfLines, 0)
+        XCTAssertTrue(guidanceLabel.adjustsFontForContentSizeCategory)
+        XCTAssertFalse(linkButton.isHidden)
+        XCTAssertFalse(refreshButton.isHidden)
+        XCTAssertTrue(unlinkButton.isHidden)
+        XCTAssertEqual(unlinkButton.bounds.height, 0, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(linkButton.bounds.height, AppTheme.Layout.controlHeight)
+        XCTAssertGreaterThanOrEqual(refreshButton.bounds.height, AppTheme.Layout.compactControlHeight)
+        XCTAssertEqual(discordCard.frame.minX, AppTheme.Layout.screenHorizontal, accuracy: 1)
+        XCTAssertEqual(width - discordCard.frame.maxX, AppTheme.Layout.screenHorizontal, accuracy: 1)
+        XCTAssertTrue(discordTitle.adjustsFontForContentSizeCategory)
+        XCTAssertTrue(unlinkedStatus.adjustsFontForContentSizeCategory)
+
+        onController.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
+        onController.updateTraitsIfNeeded()
+        window.layoutIfNeeded()
+        XCTAssertLessThanOrEqual(discordCard.frame.maxX, width - AppTheme.Layout.screenHorizontal + 1)
+        XCTAssertGreaterThanOrEqual(linkButton.bounds.height, AppTheme.Layout.controlHeight)
+        XCTAssertGreaterThanOrEqual(refreshButton.bounds.height, AppTheme.Layout.compactControlHeight)
+
+        onController.traitOverrides.preferredContentSizeCategory = .large
+        onController.updateTraitsIfNeeded()
+        onRepo.refreshResult = .success(
+            Member(
+                nickname: "수연",
+                discordLinked: true,
+                discordHandle: "very_long_discord_handle_for_narrow_width_wrapping_test_12345"
+            )
+        )
+        onVM.refreshAccount()
+        await waitUntil(
+            onVM.discordLinkState == .linked(
+                displayName: "@very_long_discord_handle_for_narrow_width_wrapping_test_12345",
+                isBusy: false,
+                errorMessage: nil
+            )
+        )
+        window.layoutIfNeeded()
+
+        let linkedStatus = try XCTUnwrap(
+            allSubviews(of: UILabel.self, in: discordCard).first {
+                $0.text == "@very_long_discord_handle_for_narrow_width_wrapping_test_12345"
+            }
+        )
+        XCTAssertFalse(linkedStatus.isHidden)
+        XCTAssertTrue(guidanceLabel.isHidden)
+        XCTAssertTrue(linkButton.isHidden)
+        XCTAssertFalse(refreshButton.isHidden)
+        XCTAssertFalse(unlinkButton.isHidden)
+        XCTAssertEqual(linkButton.bounds.height, 0, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(refreshButton.bounds.height, AppTheme.Layout.compactControlHeight)
+        XCTAssertGreaterThanOrEqual(unlinkButton.bounds.height, AppTheme.Layout.compactControlHeight)
+
+        onVM.unlinkDiscord()
+        await waitUntil(
+            onVM.discordLinkState == .linked(
+                displayName: "@very_long_discord_handle_for_narrow_width_wrapping_test_12345",
+                isBusy: false,
+                errorMessage: "참여 중인 스터디가 있어 Discord 연결을 해제할 수 없어요."
+            )
+        )
+        window.layoutIfNeeded()
+
+        let errorLabel = try XCTUnwrap(
+            allSubviews(of: UILabel.self, in: discordCard).first {
+                $0.text == "참여 중인 스터디가 있어 Discord 연결을 해제할 수 없어요."
+            }
+        )
+        XCTAssertFalse(errorLabel.isHidden)
+        XCTAssertEqual(errorLabel.numberOfLines, 0)
+
+        let onScheme = AppTheme.Palette.scheme(isDesignSystemEnabled: true)
+        let onLight = UITraitCollection(userInterfaceStyle: .light)
+        let onSurface = onScheme.surface.resolvedColor(with: onLight)
+        XCTAssertGreaterThanOrEqual(
+            try contrastRatio(errorLabel.textColor.resolvedColor(with: onLight), over: onSurface),
+            4.5
+        )
+        XCTAssertGreaterThanOrEqual(
+            try contrastRatio(
+                try XCTUnwrap(refreshButton.configuration?.baseForegroundColor).resolvedColor(with: onLight),
+                over: onSurface
+            ),
+            4.5
+        )
+        XCTAssertGreaterThanOrEqual(
+            try contrastRatio(
+                try XCTUnwrap(unlinkButton.configuration?.baseForegroundColor).resolvedColor(with: onLight),
+                over: onSurface
+            ),
+            4.5
+        )
+
+        let offScheme = AppTheme.Palette.scheme(isDesignSystemEnabled: false)
+        let offSecondary = AccountPresentationColors.secondaryText(isDesignSystemEnabled: false)
+        let offError = AccountPresentationColors.errorText(isDesignSystemEnabled: false)
+        let offPrimary = AccountPresentationColors.primaryButton(isDesignSystemEnabled: false)
+        for style in [UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let surface = offScheme.surface.resolvedColor(with: traits)
+            let primaryButtonBg = try composite(offPrimary.background.resolvedColor(with: traits), over: surface)
+            XCTAssertGreaterThanOrEqual(try contrastRatio(offSecondary.resolvedColor(with: traits), over: surface), 4.5)
+            XCTAssertGreaterThanOrEqual(
+                try contrastRatio(offPrimary.foreground.resolvedColor(with: traits), over: primaryButtonBg),
+                4.5
+            )
+            XCTAssertGreaterThanOrEqual(try contrastRatio(offScheme.accent.resolvedColor(with: traits), over: surface), 4.5)
+            XCTAssertGreaterThanOrEqual(try contrastRatio(offError.resolvedColor(with: traits), over: surface), 4.5)
+        }
+
+        let standardUnlinkFont = try XCTUnwrap(unlinkButton.titleLabel?.font)
+        onController.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge
+        onController.updateTraitsIfNeeded()
+        window.layoutIfNeeded()
+
+        let axlUnlinkFont = try XCTUnwrap(unlinkButton.titleLabel?.font)
+        XCTAssertGreaterThan(axlUnlinkFont.pointSize, standardUnlinkFont.pointSize)
+        XCTAssertGreaterThanOrEqual(unlinkButton.bounds.height, AppTheme.Layout.compactControlHeight)
+        XCTAssertGreaterThanOrEqual(refreshButton.bounds.height, AppTheme.Layout.compactControlHeight)
+        XCTAssertLessThanOrEqual(linkedStatus.frame.maxX, discordCard.bounds.width)
+        XCTAssertLessThanOrEqual(errorLabel.frame.maxX, discordCard.bounds.width)
+        XCTAssertLessThanOrEqual(discordCard.frame.maxX, width - AppTheme.Layout.screenHorizontal + 1)
+    }
+
     private func makeHostWindow(width: CGFloat, height: CGFloat) -> UIWindow {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
         window.isHidden = false
@@ -628,6 +804,8 @@ final class AuthAndMyPageDensityTests: XCTestCase {
 
 private final class DensityAuthRepositoryStub: AuthRepository, @unchecked Sendable {
     private let restoreResult: Result<Member?, Error>
+    var refreshResult: Result<Member?, Error> = .success(nil)
+    var unlinkResult: Result<Void, Error> = .success(())
 
     init(restoreResult: Result<Member?, Error>) {
         self.restoreResult = restoreResult
@@ -639,4 +817,6 @@ private final class DensityAuthRepositoryStub: AuthRepository, @unchecked Sendab
     func checkSignupCompletion() async throws -> SignInOutcome { throw AuthError.unavailable }
     func discardPendingSignup() async throws {}
     func logout() async throws {}
+    func refreshMember() async throws -> Member? { try refreshResult.get() }
+    func unlinkDiscord() async throws { try unlinkResult.get() }
 }

@@ -18,6 +18,10 @@ struct AuthDocuments {
         return url
     }()
 
+    static var discordLinkWebURL: URL {
+        webRoot.appending(path: "ko/my")
+    }
+
     /// The page to open, or nil when the document is shown as text.
     func url(for kind: Kind) -> URL? {
         switch kind {

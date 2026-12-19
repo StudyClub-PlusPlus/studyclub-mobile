@@ -7,14 +7,21 @@ final class DefaultAuthRepositoryTests: XCTestCase {
         let google = FakeGoogle()
         let store: FakeCredentialStore
         let flag = Locked(true)
+        let discordFlag: Locked<Bool>
         let repository: DefaultAuthRepository
 
-        init(stored: AuthTokens? = nil) {
+        init(stored: AuthTokens? = nil, discordLinkEnabled: Bool = true) {
             let api = api, google = google, flag = flag
+            let discordFlag = Locked(discordLinkEnabled)
             let store = FakeCredentialStore(tokens: stored)
+            self.discordFlag = discordFlag
             self.store = store
             repository = DefaultAuthRepository(
-                api: api, google: google, store: store, isFeatureEnabled: { flag.read { $0 } }
+                api: api,
+                google: google,
+                store: store,
+                isFeatureEnabled: { flag.read { $0 } },
+                isDiscordLinkEnabled: { discordFlag.read { $0 } }
             )
         }
     }
@@ -1099,6 +1106,110 @@ final class DefaultAuthRepositoryTests: XCTestCase {
         await expectCancellation { try await task.value }
         try await invalidation.value
         XCTAssertEqual(store.tokens, AuthFixtures.storedTokens)
+    }
+
+    // MARK: - Discord link
+
+    func testUnlinkDiscordSucceedsWithStoredAccessToken() async throws {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let seenToken = Locked<String?>(nil)
+        harness.api.onUnlinkDiscord = { token in
+            seenToken.mutate { $0 = token }
+        }
+
+        try await harness.repository.unlinkDiscord()
+
+        XCTAssertEqual(seenToken.read { $0 }, AuthFixtures.storedTokens.accessToken)
+        XCTAssertEqual(harness.api.count(of: "unlinkDiscord"), 1)
+    }
+
+    func testUnlinkDiscordClassifies409BlockedError() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        harness.api.onUnlinkDiscord = { _ in throw AuthRemoteError.discordUnlinkBlocked }
+
+        await expect(.discordUnlinkBlocked) { try await harness.repository.unlinkDiscord() }
+        XCTAssertEqual(harness.store.tokens, AuthFixtures.storedTokens)
+    }
+
+    func testUnlinkDiscordRefreshesOnceOn401AndRetries() async throws {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        let seenTokens = Locked<[String]>([])
+        harness.api.onUnlinkDiscord = { token in
+            seenTokens.mutate { $0.append(token) }
+            if token == AuthFixtures.storedTokens.accessToken {
+                throw AuthRemoteError.unauthorized
+            }
+        }
+        harness.api.onRefresh = { refreshToken in
+            XCTAssertEqual(refreshToken, AuthFixtures.storedTokens.refreshToken)
+            return "fresh-access"
+        }
+
+        try await harness.repository.unlinkDiscord()
+
+        XCTAssertEqual(seenTokens.read { $0 }, [AuthFixtures.storedTokens.accessToken, "fresh-access"])
+        XCTAssertEqual(harness.api.count(of: "refresh"), 1)
+        XCTAssertEqual(harness.store.tokens, AuthTokens(accessToken: "fresh-access", refreshToken: "stored-refresh"))
+    }
+
+    func testRefreshMemberReturnsDiscordStateAndRefreshesOn401() async throws {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        harness.api.onFetchAccount = { token in
+            if token == AuthFixtures.storedTokens.accessToken {
+                throw AuthRemoteError.unauthorized
+            }
+            XCTAssertEqual(token, "fresh-access")
+            return AccountDTO(
+                id: 1,
+                nickname: "수연",
+                onboardingCompletedAt: "2026-10-01T00:00:00Z",
+                discordLinked: true,
+                discordHandle: "study_su",
+                discordNickname: "수연디코"
+            )
+        }
+        harness.api.onRefresh = { _ in "fresh-access" }
+
+        let member = try await harness.repository.refreshMember()
+
+        XCTAssertEqual(
+            member,
+            Member(nickname: "수연", discordLinked: true, discordHandle: "study_su", discordNickname: "수연디코")
+        )
+        XCTAssertEqual(harness.api.count(of: "refresh"), 1)
+    }
+
+    func testDiscordMethodsMakeZeroRequestsWhenDiscordFlagIsOff() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens, discordLinkEnabled: false)
+        await expect(.featureUnavailable) { try await harness.repository.refreshMember() }
+        await expect(.featureUnavailable) { try await harness.repository.unlinkDiscord() }
+        XCTAssertEqual(harness.api.recordedCalls, [])
+    }
+
+    func testUnlinkDiscordBlocks401RetryWhenDiscordFlagTurnsOffMidFlight() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        harness.api.onUnlinkDiscord = { _ in throw AuthRemoteError.unauthorized }
+        harness.api.onRefresh = { _ in
+            harness.discordFlag.mutate { $0 = false }
+            return "fresh-access"
+        }
+
+        await expect(.featureUnavailable) { try await harness.repository.unlinkDiscord() }
+        XCTAssertEqual(harness.api.count(of: "unlinkDiscord"), 1)
+        XCTAssertEqual(harness.api.count(of: "refresh"), 1)
+    }
+
+    func testRefreshMemberBlocks401RetryWhenDiscordFlagTurnsOffMidFlight() async {
+        let harness = Harness(stored: AuthFixtures.storedTokens)
+        harness.api.onFetchAccount = { _ in throw AuthRemoteError.unauthorized }
+        harness.api.onRefresh = { _ in
+            harness.discordFlag.mutate { $0 = false }
+            return "fresh-access"
+        }
+
+        await expect(.featureUnavailable) { try await harness.repository.refreshMember() }
+        XCTAssertEqual(harness.api.count(of: "fetchAccount"), 1)
+        XCTAssertEqual(harness.api.count(of: "refresh"), 1)
     }
 
 }
