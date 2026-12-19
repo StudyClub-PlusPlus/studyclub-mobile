@@ -2,6 +2,11 @@ import Alamofire
 import Foundation
 
 final class AuthAPIClient: AuthRemoteAPI {
+    private struct RemoteErrorPayload: Decodable {
+        let errorCode: String?
+        let errorMessage: String?
+    }
+
     private let session: Session
 
     init(session: Session = .default) {
@@ -38,20 +43,35 @@ final class AuthAPIClient: AuthRemoteAPI {
         )
     }
 
+    func unlinkDiscord(accessToken: String) async throws {
+        let response = await session.request(AuthRouter.unlinkDiscord(accessToken: accessToken))
+            .validate(statusCode: [204])
+            .serializingData(emptyResponseCodes: [204])
+            .response
+        if case let .failure(error) = response.result {
+            throw Self.classify(error, data: response.data)
+        }
+    }
+
     private func send<T: Decodable & Sendable>(_ router: AuthRouter, as type: T.Type) async throws -> T {
-        do {
-            return try await session.request(router).validate().serializingDecodable(type).value
-        } catch {
-            throw Self.classify(error)
+        let response = await session.request(router)
+            .validate()
+            .serializingDecodable(type)
+            .response
+        switch response.result {
+        case let .success(value):
+            return value
+        case let .failure(error):
+            throw Self.classify(error, data: response.data)
         }
     }
 
     /// Cancellation stays cancellation. Everything else becomes an `AuthRemoteError`.
-    static func classify(_ error: Error) -> Error {
+    static func classify(_ error: Error, data: Data? = nil) -> Error {
         if error is CancellationError { return error }
         if let afError = error as? AFError {
             if afError.isExplicitlyCancelledError { return CancellationError() }
-            if let status = afError.responseCode { return classify(status: status) }
+            if let status = afError.responseCode { return classify(status: status, data: data) }
             if let urlError = afError.underlyingError as? URLError { return classify(urlError) }
             return AuthRemoteError.server
         }
@@ -59,12 +79,21 @@ final class AuthAPIClient: AuthRemoteAPI {
         return AuthRemoteError.server
     }
 
-    static func classify(status: Int) -> AuthRemoteError {
+    static func classify(status: Int, data: Data? = nil) -> AuthRemoteError {
         switch status {
-        case 401: .unauthorized
-        case 400, 422: .badRequest
-        case 409: .conflict
-        default: .server
+        case 401:
+            return .unauthorized
+        case 400, 422:
+            return .badRequest
+        case 409:
+            if let data,
+               let payload = try? JSONDecoder().decode(RemoteErrorPayload.self, from: data),
+               payload.errorCode == "DISCORD_UNLINK_BLOCKED" {
+                return .discordUnlinkBlocked
+            }
+            return .conflict
+        default:
+            return .server
         }
     }
 

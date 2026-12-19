@@ -153,11 +153,132 @@ final class AuthContractTests: XCTestCase {
         )
 
         XCTAssertEqual(try login.account.toMember(), Member(nickname: "수연"))
-        XCTAssertEqual(try me.toMember(), Member(nickname: "수연"))
+        XCTAssertEqual(
+            try me.toMember(),
+            Member(nickname: "수연", discordLinked: false, discordHandle: nil, discordNickname: "su")
+        )
         XCTAssertEqual(me.discordNickname, "su")
         XCTAssertNil(try incomplete.toMember())
         XCTAssertThrowsError(try AccountDTO(id: 1, nickname: " ", onboardingCompletedAt: "2026-10-01T00:00:00Z").toMember()) { error in
             XCTAssertEqual(error as? AuthRemoteError, .server)
+        }
+    }
+
+    func testMeDecodingSupportsDiscordLinkFieldsAndLegacyOmission() throws {
+        let linked = try JSONDecoder().decode(
+            AccountDTO.self,
+            from: Data(#"{"id":1,"nickname":"수연","onboardingCompletedAt":"2026-10-01T00:00:00Z","discordLinked":true,"discordHandle":"study_su","discordNickname":"수연디코"}"#.utf8)
+        )
+        XCTAssertEqual(linked.discordLinked, true)
+        XCTAssertEqual(linked.discordHandle, "study_su")
+        XCTAssertEqual(linked.discordNickname, "수연디코")
+        XCTAssertEqual(
+            try linked.toMember(),
+            Member(nickname: "수연", discordLinked: true, discordHandle: "study_su", discordNickname: "수연디코")
+        )
+
+        let unlinked = try JSONDecoder().decode(
+            AccountDTO.self,
+            from: Data(#"{"id":1,"nickname":"수연","onboardingCompletedAt":"2026-10-01T00:00:00Z","discordLinked":false,"discordHandle":null,"discordNickname":null}"#.utf8)
+        )
+        XCTAssertEqual(unlinked.discordLinked, false)
+        XCTAssertEqual(
+            try unlinked.toMember(),
+            Member(nickname: "수연", discordLinked: false, discordHandle: nil, discordNickname: nil)
+        )
+
+        let legacy = try JSONDecoder().decode(
+            AccountDTO.self,
+            from: Data(#"{"id":1,"nickname":"수연","onboardingCompletedAt":"2026-10-01T00:00:00Z"}"#.utf8)
+        )
+        XCTAssertNil(legacy.discordLinked)
+        XCTAssertEqual(
+            try legacy.toMember(),
+            Member(nickname: "수연", discordLinked: false, discordHandle: nil, discordNickname: nil)
+        )
+    }
+
+    func testUnlinkDiscordRouteBuildsAuthenticatedDeleteRequest() throws {
+        let request = try AuthRouter.unlinkDiscord(accessToken: "access-token").asURLRequest()
+        XCTAssertEqual(request.url?.absoluteString, "\(APIHost.root.absoluteString)/api/me/discord/link")
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/json")
+    }
+
+    func testUnlinkDiscordClientHandles204And409ErrorCodeClassification() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LogoutStubURLProtocol.self]
+        let session = Session(configuration: configuration)
+        let client = AuthAPIClient(session: session)
+        addTeardownBlock { LogoutStubURLProtocol.reset() }
+
+        let capturedRequest = Locked<URLRequest?>(nil)
+        LogoutStubURLProtocol.setHandler { request, _ in
+            capturedRequest.mutate { $0 = request }
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 204,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+
+        try await client.unlinkDiscord(accessToken: "access-token")
+        let request = try XCTUnwrap(capturedRequest.read { $0 })
+        XCTAssertEqual(request.url?.absoluteString, "\(APIHost.root.absoluteString)/api/me/discord/link")
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access-token")
+
+        LogoutStubURLProtocol.setHandler { request, _ in
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 409,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            let data = Data(#"{"errorCode":"DISCORD_UNLINK_BLOCKED","errorMessage":"참여 중인 스터디가 있어 연결을 해제할 수 없습니다."}"#.utf8)
+            return .success((response, data))
+        }
+        do {
+            try await client.unlinkDiscord(accessToken: "access-token")
+            XCTFail("Expected discordUnlinkBlocked")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .discordUnlinkBlocked)
+        }
+
+        LogoutStubURLProtocol.setHandler { request, _ in
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 409,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            let data = Data(#"{"errorCode":"OTHER_CONFLICT","errorMessage":"other"}"#.utf8)
+            return .success((response, data))
+        }
+        do {
+            try await client.unlinkDiscord(accessToken: "access-token")
+            XCTFail("Expected generic conflict")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .conflict)
+        }
+
+        LogoutStubURLProtocol.setHandler { request, _ in
+            let response = HTTPURLResponse(
+                url: try XCTUnwrap(request.url),
+                statusCode: 401,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return .success((response, Data()))
+        }
+        do {
+            try await client.unlinkDiscord(accessToken: "access-token")
+            XCTFail("Expected unauthorized")
+        } catch {
+            XCTAssertEqual(error as? AuthRemoteError, .unauthorized)
         }
     }
 

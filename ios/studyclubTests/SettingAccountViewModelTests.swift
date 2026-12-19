@@ -151,6 +151,8 @@ final class SettingAccountViewModelTests: XCTestCase {
         XCTAssertEqual(documents.url(for: .privacy)?.path(), "/ko/privacy")
         XCTAssertEqual(documents.url(for: .terms)?.host(), AuthDocuments.webRoot.host())
         XCTAssertNil(documents.url(for: .marketing))
+        XCTAssertEqual(AuthDocuments.discordLinkWebURL.path(), "/ko/my")
+        XCTAssertEqual(AuthDocuments.discordLinkWebURL.host(), AuthDocuments.webRoot.host())
     }
 
     func testUnconfirmedTermsBlockConsentAndSubmitWhileFlagIsOn() async throws {
@@ -569,6 +571,186 @@ final class SettingAccountViewModelTests: XCTestCase {
         withExtendedLifetime(subscription) {}
     }
 
+    func testDiscordFlagOffHidesSectionAndMakesZeroDiscordRequests() async {
+        let repository = AuthRepositoryDouble()
+        let viewModel = SettingAccountViewModel(
+            repository: repository,
+            isFeatureEnabled: true,
+            isDiscordLinkEnabled: false
+        )
+        await waitUntil(repository.counts().restore == 1)
+        repository.finishRestore(.success(Member(nickname: "민수", discordLinked: true, discordHandle: "minsu")))
+        await waitUntil(viewModel.state == .member(nickname: "민수"))
+
+        XCTAssertEqual(viewModel.discordLinkState, .hidden)
+        XCTAssertFalse(viewModel.canOpenDiscordLinkWeb)
+        XCTAssertFalse(viewModel.allowsDiscordUnlink)
+        viewModel.refreshAccount()
+        viewModel.unlinkDiscord()
+        XCTAssertEqual(repository.counts().refreshMember, 0)
+        XCTAssertEqual(repository.counts().unlinkDiscord, 0)
+    }
+
+    func testRefreshAccountUpdatesUnlinkedToLinkedAndFormatsDisplayNames() async {
+        let repository = AuthRepositoryDouble()
+        let viewModel = SettingAccountViewModel(
+            repository: repository,
+            isFeatureEnabled: true,
+            isDiscordLinkEnabled: true
+        )
+        await waitUntil(repository.counts().restore == 1)
+        repository.finishRestore(.success(Member(nickname: "민수")))
+        await waitUntil(viewModel.state == .member(nickname: "민수"))
+        let expectedGuidance = "웹에서 현재 계정(민수)으로 로그인한 뒤 Discord를 연결해 주세요."
+        XCTAssertEqual(viewModel.discordLinkState, .unlinked(guidance: expectedGuidance, isBusy: false, errorMessage: nil))
+        XCTAssertTrue(viewModel.canOpenDiscordLinkWeb)
+
+        viewModel.refreshAccount()
+        XCTAssertEqual(viewModel.discordLinkState, .unlinked(guidance: expectedGuidance, isBusy: true, errorMessage: nil))
+        viewModel.refreshAccount()
+        await waitUntil(repository.counts().refreshMember == 1)
+
+        repository.finishRefreshMember(.success(Member(
+            nickname: "민수",
+            discordLinked: true,
+            discordHandle: "minsu_dev",
+            discordNickname: "민수디코"
+        )))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "@minsu_dev", isBusy: false, errorMessage: nil))
+        XCTAssertTrue(viewModel.allowsDiscordUnlink)
+
+        viewModel.refreshAccount()
+        await waitUntil(repository.counts().refreshMember == 2)
+        repository.finishRefreshMember(.success(Member(
+            nickname: "민수",
+            discordLinked: true,
+            discordHandle: nil,
+            discordNickname: "민수디코"
+        )))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "민수디코", isBusy: false, errorMessage: nil))
+
+        viewModel.refreshAccount()
+        await waitUntil(repository.counts().refreshMember == 3)
+        repository.finishRefreshMember(.success(Member(nickname: "민수", discordLinked: true)))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "연결됨", isBusy: false, errorMessage: nil))
+    }
+
+    func testUnlinkDiscordSuccessAndBlockedPreserveOrClearStateProperly() async {
+        let repository = AuthRepositoryDouble()
+        let viewModel = SettingAccountViewModel(
+            repository: repository,
+            isFeatureEnabled: true,
+            isDiscordLinkEnabled: true
+        )
+        await waitUntil(repository.counts().restore == 1)
+        repository.finishRestore(.success(Member(
+            nickname: "민수",
+            discordLinked: true,
+            discordHandle: "minsu_dev"
+        )))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "@minsu_dev", isBusy: false, errorMessage: nil))
+
+        viewModel.unlinkDiscord()
+        XCTAssertEqual(viewModel.discordLinkState, .linked(displayName: "@minsu_dev", isBusy: true, errorMessage: nil))
+        viewModel.unlinkDiscord()
+        await waitUntil(repository.counts().unlinkDiscord == 1)
+
+        repository.finishUnlinkDiscord(.failure(AuthError.discordUnlinkBlocked))
+        await waitUntil(
+            viewModel.discordLinkState == .linked(
+                displayName: "@minsu_dev",
+                isBusy: false,
+                errorMessage: "참여 중인 스터디가 있어 Discord 연결을 해제할 수 없어요."
+            )
+        )
+        XCTAssertEqual(viewModel.state, .member(nickname: "민수"))
+
+        viewModel.unlinkDiscord()
+        await waitUntil(repository.counts().unlinkDiscord == 2)
+        repository.finishUnlinkDiscord(.success(()))
+        await waitUntil(
+            viewModel.discordLinkState == .unlinked(
+                guidance: "웹에서 현재 계정(민수)으로 로그인한 뒤 Discord를 연결해 주세요.",
+                isBusy: false,
+                errorMessage: nil
+            )
+        )
+        XCTAssertEqual(viewModel.state, .member(nickname: "민수"))
+    }
+
+    func testDiscordActionsBlockedWhileLogoutInFlightAndStaleSafariDismissSessionIgnored() async throws {
+        let repository = AuthRepositoryDouble()
+        let viewModel = SettingAccountViewModel(
+            repository: repository,
+            isFeatureEnabled: true,
+            isDiscordLinkEnabled: true
+        )
+        await waitUntil(repository.counts().restore == 1)
+        repository.finishRestore(.success(Member(nickname: "민수")))
+        await waitUntil(viewModel.state == .member(nickname: "민수"))
+        let firstSessionToken = try XCTUnwrap(viewModel.currentMemberSessionToken)
+        XCTAssertTrue(viewModel.canOpenDiscordLinkWeb)
+
+        // Logout in flight blocks opening Discord web sheet and unlink.
+        viewModel.logout()
+        XCTAssertFalse(viewModel.canOpenDiscordLinkWeb)
+        XCTAssertFalse(viewModel.allowsDiscordUnlink)
+        viewModel.refreshAccount()
+        XCTAssertEqual(repository.counts().refreshMember, 0)
+        await waitUntil(repository.counts().logout == 1)
+
+        repository.finishLogout(.success(()))
+        await waitUntil(viewModel.state == .guest)
+        XCTAssertNil(viewModel.currentMemberSessionToken)
+
+        // Dismiss callback carrying session A's token does nothing after becoming guest or signing in as session B.
+        viewModel.refreshAccount(expectedSessionToken: firstSessionToken)
+        XCTAssertEqual(repository.counts().refreshMember, 0)
+
+        viewModel.startLogin()
+        viewModel.loginViewModel?.requestSignIn()
+        viewModel.signInWithGoogle()
+        await waitUntil(repository.counts().signIn == 1)
+        repository.finishSignIn(.success(.member(Member(nickname: "지훈"))))
+        await waitUntil(viewModel.state == .member(nickname: "지훈"))
+        let secondSessionToken = try XCTUnwrap(viewModel.currentMemberSessionToken)
+        XCTAssertNotEqual(firstSessionToken, secondSessionToken)
+
+        viewModel.refreshAccount(expectedSessionToken: firstSessionToken)
+        XCTAssertEqual(repository.counts().refreshMember, 0)
+
+        viewModel.refreshAccount(expectedSessionToken: secondSessionToken)
+        await waitUntil(repository.counts().refreshMember == 1)
+        repository.finishRefreshMember(.success(Member(nickname: "지훈", discordLinked: true, discordHandle: "jihoon")))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "@jihoon", isBusy: false, errorMessage: nil))
+    }
+
+    func testLinkedDiscordUnlinkBlockedWhileLogoutInFlight() async throws {
+        let repository = AuthRepositoryDouble()
+        let viewModel = SettingAccountViewModel(
+            repository: repository,
+            isFeatureEnabled: true,
+            isDiscordLinkEnabled: true
+        )
+        await waitUntil(repository.counts().restore == 1)
+        repository.finishRestore(.success(Member(nickname: "민수", discordLinked: true, discordHandle: "minsu_dev")))
+        await waitUntil(viewModel.discordLinkState == .linked(displayName: "@minsu_dev", isBusy: false, errorMessage: nil))
+        XCTAssertTrue(viewModel.allowsDiscordUnlink)
+
+        viewModel.logout()
+        XCTAssertFalse(viewModel.allowsDiscordUnlink)
+        XCTAssertFalse(viewModel.canOpenDiscordLinkWeb)
+        viewModel.unlinkDiscord()
+        viewModel.refreshAccount()
+        XCTAssertEqual(repository.counts().unlinkDiscord, 0)
+        XCTAssertEqual(repository.counts().refreshMember, 0)
+        await waitUntil(repository.counts().logout == 1)
+
+        repository.finishLogout(.success(()))
+        await waitUntil(viewModel.state == .guest)
+        XCTAssertEqual(viewModel.discordLinkState, .hidden)
+    }
+
     private let flagDefaultsKey = "development.featureFlags"
 
     private func restoreFlagDefaults(_ previous: [String: Any]?) {
@@ -658,6 +840,8 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
         var recheck = 0
         var discard = 0
         var logout = 0
+        var refreshMember = 0
+        var unlinkDiscord = 0
         var cancel = 0
         var registrations: [MemberRegistration] = []
     }
@@ -669,6 +853,8 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
     private var recheckCount = 0
     private var discardCount = 0
     private var logoutCount = 0
+    private var refreshMemberCount = 0
+    private var unlinkDiscordCount = 0
     private var cancelCount = 0
     private var discardFailure: Error?
     private var discardWaiters: [CheckedContinuation<Void, Error>] = []
@@ -678,6 +864,8 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
     private var signupWaiters: [CheckedContinuation<Member, Error>] = []
     private var recheckWaiters: [CheckedContinuation<SignInOutcome, Error>] = []
     private var logoutWaiters: [CheckedContinuation<Void, Error>] = []
+    private var refreshMemberWaiters: [CheckedContinuation<Member?, Error>] = []
+    private var unlinkDiscordWaiters: [CheckedContinuation<Void, Error>] = []
     var onRestore: (@Sendable () -> Void)?
     var suspendDiscard = false
 
@@ -686,7 +874,8 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
         defer { lock.unlock() }
         return Counts(
             restore: restoreCount, signIn: signInCount, signup: signupCount, recheck: recheckCount,
-            discard: discardCount, logout: logoutCount, cancel: cancelCount, registrations: registrations
+            discard: discardCount, logout: logoutCount, refreshMember: refreshMemberCount,
+            unlinkDiscord: unlinkDiscordCount, cancel: cancelCount, registrations: registrations
         )
     }
 
@@ -734,6 +923,20 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
         try await suspend { logoutWaiters.append($0) }
     }
 
+    func refreshMember() async throws -> Member? {
+        try await suspend { continuation in
+            refreshMemberCount += 1
+            refreshMemberWaiters.append(continuation)
+        }
+    }
+
+    func unlinkDiscord() async throws {
+        try await suspend { continuation in
+            unlinkDiscordCount += 1
+            unlinkDiscordWaiters.append(continuation)
+        }
+    }
+
     private func suspend<T>(_ store: (CheckedContinuation<T, Error>) -> Void) async throws -> T {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -755,6 +958,8 @@ private final class AuthRepositoryDouble: AuthRepository, @unchecked Sendable {
     func finishSignup(_ result: Result<Member, Error>) { resume(&signupWaiters, result) }
     func finishRecheck(_ result: Result<SignInOutcome, Error>) { resume(&recheckWaiters, result) }
     func finishLogout(_ result: Result<Void, Error>) { resume(&logoutWaiters, result) }
+    func finishRefreshMember(_ result: Result<Member?, Error>) { resume(&refreshMemberWaiters, result) }
+    func finishUnlinkDiscord(_ result: Result<Void, Error>) { resume(&unlinkDiscordWaiters, result) }
     func finishDiscard(_ result: Result<Void, Error>) { resume(&discardWaiters, result) }
 
     func discardWaiterCount() -> Int { locked { discardWaiters.count } }

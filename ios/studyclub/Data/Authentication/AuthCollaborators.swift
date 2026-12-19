@@ -21,6 +21,8 @@ enum AuthRemoteError: Error, Equatable, Sendable {
     case badRequest
     /// HTTP 409: the request conflicts with existing data (for example a nickname in use).
     case conflict
+    /// HTTP 409 (`DISCORD_UNLINK_BLOCKED`): Discord cannot be unlinked while participating in a study.
+    case discordUnlinkBlocked
     /// Transport failure. The server may or may not have processed the request.
     case connection
     /// Other status, undecodable response or server fault.
@@ -47,6 +49,7 @@ protocol AuthRemoteAPI: Sendable {
     func logout(refreshToken: String) async throws
     func fetchAccount(accessToken: String) async throws -> AccountDTO
     func completeOnboarding(accessToken: String, registration: MemberRegistration) async throws -> AccountDTO
+    func unlinkDiscord(accessToken: String) async throws
 }
 
 /// Runs Google authentication and returns the one-time authorization for the server.

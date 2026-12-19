@@ -5,11 +5,16 @@ import Foundation
 /// no credentials, network or Google SDK are used. A new sign-in still needs signup.
 actor MockAuthRepository: AuthRepository {
     private let isFeatureEnabled: @Sendable () -> Bool
+    private let isDiscordLinkEnabled: @Sendable () -> Bool
     private var member: Member?
     private var isSigningUp = false
 
-    init(isFeatureEnabled: @escaping @Sendable () -> Bool) {
+    init(
+        isFeatureEnabled: @escaping @Sendable () -> Bool,
+        isDiscordLinkEnabled: @escaping @Sendable () -> Bool = { false }
+    ) {
         self.isFeatureEnabled = isFeatureEnabled
+        self.isDiscordLinkEnabled = isDiscordLinkEnabled
         member = DevelopmentSettingsStore().mockSession == .member ? Member(nickname: "테스트 회원") : nil
     }
 
@@ -54,9 +59,29 @@ actor MockAuthRepository: AuthRepository {
         isSigningUp = false
     }
 
+    func refreshMember() async throws -> Member? {
+        try requireEnabled()
+        try requireDiscordLinkEnabled()
+        return member
+    }
+
+    func unlinkDiscord() async throws {
+        try requireEnabled()
+        try requireDiscordLinkEnabled()
+        if let current = member {
+            member = Member(nickname: current.nickname)
+        }
+    }
+
     private func requireEnabled() throws {
         guard isFeatureEnabled() else {
             isSigningUp = false
+            throw AuthError.featureUnavailable
+        }
+    }
+
+    private func requireDiscordLinkEnabled() throws {
+        guard isDiscordLinkEnabled() else {
             throw AuthError.featureUnavailable
         }
     }

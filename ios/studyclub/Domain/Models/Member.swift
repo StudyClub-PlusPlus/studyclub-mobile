@@ -4,6 +4,21 @@ import Foundation
 /// Tokens and other personal data stay inside Data.
 struct Member: Equatable, Sendable {
     let nickname: String
+    let discordLinked: Bool
+    let discordHandle: String?
+    let discordNickname: String?
+
+    init(
+        nickname: String,
+        discordLinked: Bool = false,
+        discordHandle: String? = nil,
+        discordNickname: String? = nil
+    ) {
+        self.nickname = nickname
+        self.discordLinked = discordLinked
+        self.discordHandle = discordHandle
+        self.discordNickname = discordNickname
+    }
 }
 
 /// Input for finishing signup. Required consents have no default value.

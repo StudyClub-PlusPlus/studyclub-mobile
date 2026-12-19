@@ -107,6 +107,7 @@ actor DefaultAuthRepository: AuthRepository {
     private let apple: any AppleAuthorizationProviding
     private let store: any CredentialStore
     private let isFeatureEnabled: @Sendable () -> Bool
+    private let isDiscordLinkEnabled: @Sendable () -> Bool
     private nonisolated let invalidation: AuthInvalidationClock
     private var epoch: Int { invalidation.current }
     private var pending: PendingSignup?
@@ -128,7 +129,8 @@ actor DefaultAuthRepository: AuthRepository {
             google: GoogleSignInProvider(),
             apple: AppleSignInProvider(),
             store: KeychainCredentialStore(),
-            isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) }
+            isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) },
+            isDiscordLinkEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.discordLink.definition) }
         )
     }
 
@@ -137,10 +139,13 @@ actor DefaultAuthRepository: AuthRepository {
         google: any GoogleAuthorizationProviding,
         apple: any AppleAuthorizationProviding = AppleSignInProvider(),
         store: any CredentialStore,
-        isFeatureEnabled: @escaping @Sendable () -> Bool
+        isFeatureEnabled: @escaping @Sendable () -> Bool,
+        isDiscordLinkEnabled: @escaping @Sendable () -> Bool = { false }
     ) {
         self.init(api: api, google: google, apple: apple, store: store,
-                  isFeatureEnabled: isFeatureEnabled, invalidation: AuthInvalidationClock())
+                  isFeatureEnabled: isFeatureEnabled,
+                  isDiscordLinkEnabled: isDiscordLinkEnabled,
+                  invalidation: AuthInvalidationClock())
     }
 
     init(
@@ -149,6 +154,7 @@ actor DefaultAuthRepository: AuthRepository {
         apple: any AppleAuthorizationProviding = AppleSignInProvider(),
         store: any CredentialStore,
         isFeatureEnabled: @escaping @Sendable () -> Bool,
+        isDiscordLinkEnabled: @escaping @Sendable () -> Bool = { false },
         invalidation: AuthInvalidationClock
     ) {
         self.api = api
@@ -156,6 +162,7 @@ actor DefaultAuthRepository: AuthRepository {
         self.apple = apple
         self.store = store
         self.isFeatureEnabled = isFeatureEnabled
+        self.isDiscordLinkEnabled = isDiscordLinkEnabled
         self.invalidation = invalidation
     }
 
@@ -241,6 +248,53 @@ actor DefaultAuthRepository: AuthRepository {
                 return nil
             case .connection:
                 throw AuthError.connectionFailure
+            case .badRequest, .conflict, .discordUnlinkBlocked, .server:
+                throw AuthError.unavailable
+            }
+        }
+    }
+
+    func refreshMember() async throws -> Member? {
+        guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+        do {
+            let account = try await withAuthorization { [api, isDiscordLinkEnabled] accessToken in
+                guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+                return try await api.fetchAccount(accessToken: accessToken)
+            }
+            guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+            guard let member = try account.toMember() else {
+                try deleteStoredSession()
+                return nil
+            }
+            return member
+        } catch let error as AuthRemoteError {
+            switch error {
+            case .connection:
+                throw AuthError.connectionFailure
+            case .unauthorized:
+                throw AuthError.authenticationInvalid
+            case .badRequest, .conflict, .discordUnlinkBlocked, .server:
+                throw AuthError.unavailable
+            }
+        }
+    }
+
+    func unlinkDiscord() async throws {
+        guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+        do {
+            try await withAuthorization { [api, isDiscordLinkEnabled] accessToken in
+                guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+                try await api.unlinkDiscord(accessToken: accessToken)
+            }
+            guard isDiscordLinkEnabled() else { throw AuthError.featureUnavailable }
+        } catch let error as AuthRemoteError {
+            switch error {
+            case .discordUnlinkBlocked:
+                throw AuthError.discordUnlinkBlocked
+            case .connection:
+                throw AuthError.connectionFailure
+            case .unauthorized:
+                throw AuthError.authenticationInvalid
             case .badRequest, .conflict, .server:
                 throw AuthError.unavailable
             }
@@ -280,7 +334,7 @@ actor DefaultAuthRepository: AuthRepository {
             case .conflict: throw AuthError.emailRegisteredWithOtherProvider
             case .unauthorized, .badRequest: throw AuthError.authenticationInvalid
             case .connection: throw AuthError.connectionFailure
-            case .server: throw AuthError.unavailable
+            case .discordUnlinkBlocked, .server: throw AuthError.unavailable
             }
         }
     }
@@ -314,7 +368,7 @@ actor DefaultAuthRepository: AuthRepository {
             case .unauthorized:
                 pending = nil
                 throw AuthError.authenticationInvalid
-            case .connection, .server:
+            case .connection, .discordUnlinkBlocked, .server:
                 // The server may have completed the signup. Never submit again blindly.
                 pending?.phase = .uncertain
                 throw AuthError.signupStatusUnknown

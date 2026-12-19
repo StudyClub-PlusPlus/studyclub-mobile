@@ -29,6 +29,7 @@ enum FeatureFlag: CaseIterable {
     case googleLogin
     case myPage
     case myStudies
+    case discordLink
 
     static let definitions = allCases.map(\.definition)
 
@@ -71,6 +72,12 @@ enum FeatureFlag: CaseIterable {
                 id: "study.my-studies",
                 name: "내 스터디 목록",
                 stage: .ready
+            )
+        case .discordLink:
+            FeatureFlagDefinition(
+                id: "account.discord-link",
+                name: "Discord 계정 연결",
+                stage: .inProgress
             )
         }
     }

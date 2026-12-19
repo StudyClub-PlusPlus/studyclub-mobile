@@ -10,7 +10,10 @@ enum RepositoryFactory {
         #if DEBUG
         if DevelopmentSettingsStore().repositoryMode == .mock {
             return MemberRepositories(
-                auth: MockAuthRepository(isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) }),
+                auth: MockAuthRepository(
+                    isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) },
+                    isDiscordLinkEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.discordLink.definition) }
+                ),
                 studies: MockRepository(),
                 isMock: true
             )
@@ -51,7 +54,8 @@ enum RepositoryFactory {
         #if DEBUG
         if DevelopmentSettingsStore().repositoryMode == .mock {
             return MockAuthRepository(
-                isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) }
+                isFeatureEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.googleLogin.definition) },
+                isDiscordLinkEnabled: { DevelopmentSettingsStore().isEnabled(FeatureFlag.discordLink.definition) }
             )
         }
         #endif

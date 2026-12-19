@@ -15,3 +15,11 @@
 ## 정리 실패 시 닫기
 
 프로필 닫기에서 계정 정리가 실패하면 프로필과 실패 안내를 유지하고 같은 정리만 재시도한다. SettingViewController는 실제 자식 인증 navigation controller가 있고 현재 제시된 화면과 같을 때만 그 자식을 닫는다. 자식이 없는 nil/nil 비교로 프로필 자체를 닫지 않는다. 정상 프로필 닫기는 원래 선택 탭과 navigation stack으로 돌아간다.
+
+## Discord 계정 연결 · #83 (Phase 1)
+
+`account.discord-link`는 InProgress이며 일반 Debug/Release 기본 OFF, STAGE 기본 ON이다. OFF에서는 Discord 카드를 숨기고 기존 마이페이지 계정 카드 레이아웃을 유지한다. ON이고 회원 상태(`.member`)일 때는 계정 카드 아래에 Discord 섹션을 표시한다.
+
+- **연결됨 (`discordLinked == true`)**: `@<discordHandle>`(없으면 `discordNickname`, 둘 다 없으면 `"연결됨"`), `"연결 해제"` 버튼, 그리고 해제 응답 유실 등 불일치 복구를 위한 `"상태 새로고침"` 버튼을 표시한다. 해제 확인 알림 후 `DELETE /api/me/discord/link`를 호출한다. 서버가 `409 DISCORD_UNLINK_BLOCKED`를 반환하면 연결 상태를 유지하고 `"참여 중인 스터디가 있어 Discord 연결을 해제할 수 없어요."`를 인라인으로 안내한다.
+- **미연결 (`discordLinked == false`)**: `"연결되지 않음"`, 현재 앱 계정 안내 문구(`"웹에서 현재 계정(<닉네임>)으로 로그인한 뒤 Discord를 연결해 주세요."`), `"웹에서 연결하기"`, `"상태 새로고침"` 버튼을 표시한다. `"웹에서 연결하기"`는 로그아웃 등 다른 계정 작업이 진행 중이 아닐 때만 `SFSafariViewController`로 `https://{StudyClubWebHost}/ko/my`를 열고, 시트를 닫을 때 열었던 시점과 동일한 회원 세션이 유지된 경우에만 `GET /api/me`를 자동 재조회한다.
+- **Phase 1 제약 및 Phase 2 (`#236`)**: `SFSafariViewController`는 네이티브 앱과 별도 Safari 쿠키 저장소를 사용하므로 웹에서 다른 계정으로 로그인된 상태에서 연결하지 않도록 앱 닉네임을 안내하며, 백엔드 네이티브 Discord OAuth `redirectUri` 지원 추가 후 `#236`에서 인앱 네이티브 OAuth 연결 흐름으로 전환한다.

@@ -37,11 +37,19 @@ protocol AuthRepository: Sendable {
     /// Deletes stored credentials and ends the session. Throws `logoutFailed` and keeps the
     /// session when the credentials cannot be deleted.
     func logout() async throws
+
+    /// Refreshes the confirmed member profile (`GET /api/me`).
+    func refreshMember() async throws -> Member?
+
+    /// Unlinks the member's Discord account (`DELETE /api/me/discord/link`).
+    func unlinkDiscord() async throws
 }
 
 extension AuthRepository {
     /// Repositories without Apple support report it as not configured.
     func signInWithApple() async throws -> SignInOutcome { throw AuthError.configurationMissing }
+    func refreshMember() async throws -> Member? { try await restoreSession() }
+    func unlinkDiscord() async throws { throw AuthError.unavailable }
 }
 
 enum AuthError: Error, Equatable, Sendable {
@@ -66,6 +74,8 @@ enum AuthError: Error, Equatable, Sendable {
     case noPendingSignup
     /// Credentials could not be deleted. The session is unchanged.
     case logoutFailed
+    /// Discord cannot be unlinked because the member is participating in an active study.
+    case discordUnlinkBlocked
     /// Server, response or storage failure that does not fit the cases above.
     case unavailable
 }

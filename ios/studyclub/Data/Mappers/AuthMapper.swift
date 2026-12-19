@@ -21,7 +21,18 @@ extension AccountDTO {
         guard let instant = formatter.date(from: seconds), formatter.string(from: instant) == seconds else {
             throw AuthRemoteError.server
         }
-        return Member(nickname: nickname)
+        return Member(
+            nickname: nickname,
+            discordLinked: discordLinked ?? false,
+            discordHandle: Self.normalized(discordHandle),
+            discordNickname: Self.normalized(discordNickname)
+        )
+    }
+
+    private static func normalized(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 }
 

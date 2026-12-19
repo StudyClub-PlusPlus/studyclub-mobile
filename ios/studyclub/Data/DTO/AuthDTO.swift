@@ -6,13 +6,24 @@ struct AccountDTO: Decodable, Sendable {
     let nickname: String?
     /// Present once the server has confirmed signup completion.
     let onboardingCompletedAt: String?
-    /// Returned only by `GET /api/me` (`AccountSelfView`). Login and onboarding omit it.
+    /// Present in `AccountSelfView` (`GET /api/me` and social-login `AuthResponse.account`); onboarding `AccountView` omits them.
+    let discordLinked: Bool?
+    let discordHandle: String?
     let discordNickname: String?
 
-    init(id: Int64, nickname: String?, onboardingCompletedAt: String?, discordNickname: String? = nil) {
+    init(
+        id: Int64,
+        nickname: String?,
+        onboardingCompletedAt: String?,
+        discordLinked: Bool? = nil,
+        discordHandle: String? = nil,
+        discordNickname: String? = nil
+    ) {
         self.id = id
         self.nickname = nickname
         self.onboardingCompletedAt = onboardingCompletedAt
+        self.discordLinked = discordLinked
+        self.discordHandle = discordHandle
         self.discordNickname = discordNickname
     }
 
@@ -22,11 +33,13 @@ struct AccountDTO: Decodable, Sendable {
         nickname = try container.decode(String.self, forKey: .nickname)
         // Explicit null is incomplete; a missing key is a malformed response.
         onboardingCompletedAt = try container.decode(String?.self, forKey: .onboardingCompletedAt)
+        discordLinked = try container.decodeIfPresent(Bool.self, forKey: .discordLinked)
+        discordHandle = try container.decodeIfPresent(String.self, forKey: .discordHandle)
         discordNickname = try container.decodeIfPresent(String.self, forKey: .discordNickname)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, nickname, onboardingCompletedAt, discordNickname
+        case id, nickname, onboardingCompletedAt, discordLinked, discordHandle, discordNickname
     }
 }
 

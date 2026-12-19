@@ -7,11 +7,13 @@ enum AuthRouter: URLRequestConvertible {
     case logout(refreshToken: String)
     case me(accessToken: String)
     case onboarding(accessToken: String, body: OnboardingRequestDTO)
+    case unlinkDiscord(accessToken: String)
 
     private var method: HTTPMethod {
         switch self {
         case .me: .get
         case .socialLogin, .refresh, .logout, .onboarding: .post
+        case .unlinkDiscord: .delete
         }
     }
 
@@ -30,6 +32,8 @@ enum AuthRouter: URLRequestConvertible {
             Self.rootURL.appending(path: "api").appending(path: "me")
         case .onboarding:
             Self.rootURL.appending(path: "accounts").appending(path: "onboarding")
+        case .unlinkDiscord:
+            Self.rootURL.appending(path: "api").appending(path: "me").appending(path: "discord").appending(path: "link")
         }
     }
 
@@ -59,7 +63,7 @@ enum AuthRouter: URLRequestConvertible {
             // Keep revocation short-lived so offline/slow networks do not stall UI logout.
             request.timeoutInterval = 5
             return try JSONParameterEncoder.default.encode(RefreshTokenBody(refreshToken: refreshToken), into: request)
-        case let .me(accessToken):
+        case let .me(accessToken), let .unlinkDiscord(accessToken):
             request.headers.add(.authorization(bearerToken: accessToken))
             return request
         case let .onboarding(accessToken, body):

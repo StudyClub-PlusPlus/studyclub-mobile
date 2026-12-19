@@ -58,6 +58,7 @@ final class FakeAuthAPI: AuthRemoteAPI, @unchecked Sendable {
     var onOnboarding: @Sendable (String, MemberRegistration) async throws -> AccountDTO = { _, _ in
         throw AuthRemoteError.server
     }
+    var onUnlinkDiscord: @Sendable (String) async throws -> Void = { _ in throw AuthRemoteError.server }
 
     private let calls = Locked<[String]>([])
     var recordedCalls: [String] { calls.read { $0 } }
@@ -86,6 +87,11 @@ final class FakeAuthAPI: AuthRemoteAPI, @unchecked Sendable {
     func completeOnboarding(accessToken: String, registration: MemberRegistration) async throws -> AccountDTO {
         calls.mutate { $0.append("onboarding") }
         return try await onOnboarding(accessToken, registration)
+    }
+
+    func unlinkDiscord(accessToken: String) async throws {
+        calls.mutate { $0.append("unlinkDiscord") }
+        try await onUnlinkDiscord(accessToken)
     }
 }
 
