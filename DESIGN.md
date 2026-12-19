@@ -114,7 +114,7 @@ Check safe areas, card alignment, long Korean title/metadata wrapping, empty sum
 
 ## 설정 계정 영역 View · SC-56
 
-`SettingViewController`는 큰 “설정” 제목과 네이티브 insetGrouped 목록을 사용한다. `auth.google-login`은 InProgress이며 기본 OFF다. OFF에서는 계정 그룹과 로그인 진입을 숨긴다. ON에서는 기존 ViewModel의 표시 상태를 읽는다.
+`SettingViewController`는 큰 “설정” 제목과 네이티브 insetGrouped 목록을 사용한다. (`auth.google-login`은 SC-56 당시 InProgress·기본 OFF였으나 현재 `Ready`·기본 ON이다. 최신 동작은 [로그인·온보딩 스펙](specs/auth-onboarding/spec.md)을 따른다.) OFF에서는 계정 그룹과 로그인 진입을 숨긴다. ON에서는 기존 ViewModel의 표시 상태를 읽는다.
 
 - 비회원은 설명과 이동 표시가 있는 로그인 행을 표시한다. 확인 중에는 이름 없이 상태 설명과 네이티브 진행 표시를 보여 준다. 상태 확인 실패는 설명과 “다시 확인”을 같은 그룹에 둔다.
 - 회원은 확인된 닉네임과 “로그인됨”을 계정 그룹에 표시한다. 이름 행은 이동 표시·아바타·편집 동작이 없다. “로그아웃”은 제목이 없는 별도 행동 그룹이다.
@@ -136,16 +136,16 @@ Debug-only SwiftUI modal hosted by UIHostingController, with its own NavigationS
 
 승인된 B 방향에 따라 닉네임과 시간대를 하나의 테두리 그룹에 두고 구분선으로 나눈다. 필수 동의와 선택 동의는 제목과 그룹을 각각 가진다. 각 동의는 줄바꿈하는 문구와 네이티브 UISwitch로 표시하며 문서 버튼은 해당 행 아래의 독립된 동작이다. 행 높이는 문구에 맞춰 늘어난다. 닉네임 오류는 입력 바로 아래에 기호와 설명으로 표시한다. 폼 끝의 상태 영역은 처리·재확인·실패 설명을 표시하고, 내용이 없으면 접힌다. 글꼴은 preferred text style, 색상은 AppTheme ON의 Cobalt/Cool Slate와 OFF의 동적 시스템 색상을 사용한다. 시간대 목록도 같은 표면·문구·선택 색상을 사용한다.
 
-- 추천 닉네임은 하드코딩한 `스터디친구`다. 시간대는 유효한 기기 IANA 식별자를 사용하고 유효하지 않으면 `Etc/UTC`로 표시한다. 시간대 목록은 안정적인 식별자로 선택한다.
+- 추천 닉네임은 서버가 내려준 `suggestedNickname`을 우선 사용하고, 값이 없으면 하드코딩한 `스터디친구`를 기본값으로 둔다. 시간대는 현재 `TimeZoneCatalog`의 4개 허용 목록(`America/Los_Angeles`, `America/New_York`, `America/Vancouver`, `Asia/Seoul`)만 선택지로 제공하며, 기기 타임존이 목록에 없으면 선택하지 않은 상태(`""`)로 두고 선택을 안내한다(과거 SC-55의 `Etc/UTC` 폴백은 `#203`에서 대체됨, [로그인·온보딩 스펙](specs/auth-onboarding/spec.md)). 시간대 목록은 안정적인 식별자로 선택한다.
 - 필수 연령·이용약관·개인정보 동의와 선택 마케팅 동의는 모두 OFF로 시작한다. 필수 항목과 공백이 아닌 닉네임이 있어야 제출할 수 있다. 닉네임에 정규식·길이 제한·자동 공백 제거를 적용하지 않는다. 입력 중 한글 조합을 다시 대입하지 않는다.
-- 별도 문서 버튼은 engineering `core-front/src/lib/legal.ts`의 기존 이용약관·개인정보 처리방침 전문을 표시한다. 마케팅 안내는 같은 웹 가입 화면의 이메일 수신 문구를 사용한다. 화면은 입력·상태·콜백을 소유하고 API와 인증 저장은 AuthRepository가 소유한다. Debug Mock은 입력·동의·완료 회원을 현재 Repository 메모리에서만 다루며 서버나 법적 동의 기록을 만들지 않는다.
+- 별도 문서 버튼은 `AuthDocuments`가 연결하는 웹 약관·개인정보 처리방침 페이지(`StudyClubWebHost`의 `/ko/terms`, `/ko/privacy`)를 열고, 마케팅 안내는 이메일 수신 문구를 표시한다(과거 인앱 전문 표시는 웹 링크 방식으로 전환됨). 화면은 입력·상태·콜백을 소유하고 API와 인증 저장은 AuthRepository가 소유한다. Debug Mock은 입력·동의·완료 회원을 현재 Repository 메모리에서만 다루며 서버나 법적 동의 기록을 만들지 않는다.
 - `OnboardingViewModel`은 편집·제출 중·완료 여부 불확실·재확인 중·닫힘을 표시한다. 제출 중에는 입력을 잠근다. 불확실하면 “다시 확인”만 제공하고 재제출하지 않는다. 명확한 실패 또는 미완료 확인을 전달받으면 입력을 유지한 편집 화면으로 돌아간다.
 - 변경된 입력이나 제출 상태에서 닫기는 확인 창을 표시한다. 닫으면 입력을 지우고 닫힘 상태로 바꾸며 이후 표시 결과를 받지 않는다. 확인 창은 이미 보낸 요청의 취소를 약속하지 않는다.
 
-SC-52는 `onSubmit(Input)`·`onRecheck()`·`onClose()`를 공유 계정 모델과 AuthRepository에 연결했다. 기존 원문 출처와 개정일은 `AuthDocuments.swift`에 기록한다. SC73은 Debug Mock 구성에만 동의·제출을 허용한다. 실제 설정과 약관 승인은 [외부 설정 이슈172](https://app.notion.com/p/benkang/c833f839ac2d4a8fb011e22f2dce6164)에서 확인하며, Mock 성공과 과거 제어 화면 근거는 실제 인증·배포 QA를 증명하지 않는다. 리드는 같은 최종 후보의 diff와 시각 자료를 검토한다.
+SC-52는 `onSubmit(Input)`·`onRecheck()`·`onClose()`를 공유 계정 모델과 AuthRepository에 연결했다. 현재 `AuthDocuments.allowsConsentAndSubmit`는 `true`로 설정돼 있어 Real·Release에서도 연결된 웹 약관 페이지를 기준으로 동의·제출을 허용한다(과거 SC73의 Mock 한정 제한은 해제됐으며, 이와 별개로 실제 OAuth·법적 승인 검증 근거를 대체하지 않는다). 리드는 같은 최종 후보의 diff와 시각 자료를 검토한다.
 
 ## MyPage preview · #94
 
-`account.mypage`는 InProgress·기본 OFF다. ON은 스터디/내 스터디 두 탭과 양 루트의 우측 프로필 버튼을 제공한다. 프로필은 별도 UINavigationController로 fullScreen 표시하며 닫으면 원래 탭·탐색 스택을 유지한다. 비회원도 프로필을 열 수 있고 명시적으로 로그인한다. 프로필에서 시작한 로그인 성공·취소는 프로필에 남으며, 내 스터디의 로그인 안내에서 시작하면 완료·안전한 취소 뒤 원래 목록으로 돌아간다.
+`account.mypage`는 현재 `Ready`·기본 ON이다(과거 #94 preview 당시에는 InProgress·기본 OFF였다). ON은 스터디/내 스터디 두 탭과 양 루트의 우측 프로필 버튼을 제공한다. 프로필은 별도 UINavigationController로 fullScreen 표시하며 닫으면 원래 탭·탐색 스택을 유지한다. 비회원도 프로필을 열 수 있고 명시적으로 로그인한다. 프로필에서 시작한 로그인 성공·취소는 프로필에 남으며, 내 스터디의 로그인 안내에서 시작하면 완료·안전한 취소 뒤 원래 목록으로 돌아간다.
 
-기존 AppTheme·시스템 글꼴·스크롤 카드·최대 560pt 읽기 폭·시스템 프로필 심볼을 유지한다. 닉네임은 확인된 값만 표시하고 별도 이메일·데모 계정 정보를 만들지 않는다. SC52의 hidden/guest/checking/connectionFailure/member/logoutFailure와 로그인·가입·정리 처리를 공유한다. 로그아웃 실패는 닉네임과 재시도를 유지한다. 원격 이미지·편집·캘린더는 제외한다. OFF는 기존 Main/Setting 구조다. 이 설명은 신선 화면 QA 완료를 뜻하지 않는다. [구현 범위](docs/product/MYPAGE_SPEC.md).
+기존 AppTheme·시스템 글꼴·스크롤 카드·최대 560pt 읽기 폭·시스템 프로필 심볼을 유지한다. 닉네임은 확인된 값만 표시하고 별도 이메일·데모 계정 정보를 만들지 않는다. SC52의 hidden/guest/checking/connectionFailure/member/logoutFailure와 로그인·가입·정리 처리를 공유한다. 로그아웃 실패는 닉네임과 재시도를 유지한다. 원격 이미지·편집·캘린더는 제외한다. OFF는 기존 Main/Setting 구조다. 이 설명은 신선 화면 QA 완료를 뜻하지 않는다. [마이페이지 스펙](specs/mypage-discord/spec.md).
