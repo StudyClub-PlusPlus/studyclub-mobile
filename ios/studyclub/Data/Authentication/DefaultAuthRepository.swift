@@ -100,6 +100,7 @@ actor DefaultAuthRepository: AuthRepository {
         let task: Task<Void, Never>
         let cancellationState: FlightCancellationState
         var waiters: [UUID: CheckedContinuation<(accessToken: String, generation: Int), Error>] = [:]
+        var waiterShouldContinue: [UUID: @Sendable () async -> Bool] = [:]
     }
 
     private let api: any AuthRemoteAPI
@@ -207,6 +208,14 @@ actor DefaultAuthRepository: AuthRepository {
     }
 
     func restoreSession() async throws -> Member? {
+        try await restoreSession(shouldContinue: nil)
+    }
+
+    func restoreSession(shouldContinue: (@Sendable () async -> Bool)?) async throws -> Member? {
+        try Task.checkCancellation()
+        if let shouldContinue, !(await shouldContinue()) {
+            throw CancellationError()
+        }
         let epoch = try begin()
         let initialGeneration = accessGeneration
         let stored: AuthTokens
@@ -227,9 +236,13 @@ actor DefaultAuthRepository: AuthRepository {
                 stored,
                 epoch: epoch,
                 initialGeneration: initialGeneration,
-                allowsStoredReuse: true
+                allowsStoredReuse: true,
+                shouldContinue: shouldContinue
             ) {
                 try await self.api.fetchAccount(accessToken: $0)
+            }
+            if let shouldContinue, !(await shouldContinue()) {
+                throw CancellationError()
             }
             guard let member = try result.value.toMember() else {
                 // The server says this account never completed signup, so nothing may persist.
@@ -242,6 +255,9 @@ actor DefaultAuthRepository: AuthRepository {
         } catch let error as AuthRemoteError {
             switch error {
             case .unauthorized:
+                if let shouldContinue, !(await shouldContinue()) {
+                    throw CancellationError()
+                }
                 // Confirmed invalid: become anonymous without opening any screen.
                 // If deletion fails, the credentials are still stored, so this is not anonymity.
                 try deleteStoredSession()
@@ -521,24 +537,38 @@ actor DefaultAuthRepository: AuthRepository {
         epoch: Int,
         initialGeneration: Int,
         allowsStoredReuse: Bool = false,
+        shouldContinue: (@Sendable () async -> Bool)? = nil,
         _ request: (String) async throws -> T
     ) async throws -> (value: T, tokens: AuthTokens) {
+        if let shouldContinue, !(await shouldContinue()) {
+            throw CancellationError()
+        }
         do {
             let value = try await guarded(epoch) { try await request(tokens.accessToken) }
             return (value, tokens)
         } catch AuthRemoteError.unauthorized {
+            if let shouldContinue, !(await shouldContinue()) {
+                throw CancellationError()
+            }
             let refresh = try await refreshAccessToken(
                 for: tokens,
                 epoch: epoch,
                 attemptGeneration: initialGeneration,
-                allowsStoredReuse: allowsStoredReuse
+                allowsStoredReuse: allowsStoredReuse,
+                shouldContinue: shouldContinue
             )
+            if let shouldContinue, !(await shouldContinue()) {
+                throw CancellationError()
+            }
             let refreshed = AuthTokens(accessToken: refresh.accessToken, refreshToken: tokens.refreshToken)
             try refreshed.validate()
             do {
                 let value = try await guarded(epoch) { try await request(refresh.accessToken) }
                 return (value, refreshed)
             } catch AuthRemoteError.unauthorized {
+                if let shouldContinue, !(await shouldContinue()) {
+                    throw CancellationError()
+                }
                 if allowsStoredReuse {
                     try ensureCurrent(epoch)
                     // Only reject the session if no newer access token generation superseded this retry.
@@ -555,7 +585,8 @@ actor DefaultAuthRepository: AuthRepository {
         for tokens: AuthTokens,
         epoch: Int,
         attemptGeneration: Int,
-        allowsStoredReuse: Bool
+        allowsStoredReuse: Bool,
+        shouldContinue: (@Sendable () async -> Bool)? = nil
     ) async throws -> (accessToken: String, generation: Int) {
         try ensureCurrent(epoch)
         if let reused = reuseStoredToken(
@@ -578,7 +609,8 @@ actor DefaultAuthRepository: AuthRepository {
                     key: key,
                     tokens: tokens,
                     attemptGeneration: attemptGeneration,
-                    allowsStoredReuse: allowsStoredReuse
+                    allowsStoredReuse: allowsStoredReuse,
+                    shouldContinue: shouldContinue
                 )
             } onCancel: {
                 signal.cancel()
@@ -618,7 +650,8 @@ actor DefaultAuthRepository: AuthRepository {
         key: RefreshKey,
         tokens: AuthTokens,
         attemptGeneration: Int,
-        allowsStoredReuse: Bool
+        allowsStoredReuse: Bool,
+        shouldContinue: (@Sendable () async -> Bool)? = nil
     ) async throws -> (accessToken: String, generation: Int) {
         try await withCheckedThrowingContinuation { continuation in
             do {
@@ -641,6 +674,9 @@ actor DefaultAuthRepository: AuthRepository {
                     return
                 }
                 existing.waiters[waiterID] = continuation
+                if let shouldContinue {
+                    existing.waiterShouldContinue[waiterID] = shouldContinue
+                }
                 inFlightRefreshes[key] = existing
                 return
             }
@@ -664,6 +700,10 @@ actor DefaultAuthRepository: AuthRepository {
                 }
                 await self?.finishRefreshFlight(key: key, id: flightID, result: result)
             }
+            var waiterShouldContinue: [UUID: @Sendable () async -> Bool] = [:]
+            if let shouldContinue {
+                waiterShouldContinue[waiterID] = shouldContinue
+            }
             inFlightRefreshes[key] = RefreshFlight(
                 id: flightID,
                 epoch: key.epoch,
@@ -671,7 +711,8 @@ actor DefaultAuthRepository: AuthRepository {
                 isStoredSession: allowsStoredReuse,
                 task: task,
                 cancellationState: cancellationState,
-                waiters: [waiterID: continuation]
+                waiters: [waiterID: continuation],
+                waiterShouldContinue: waiterShouldContinue
             )
         }
     }
@@ -679,13 +720,14 @@ actor DefaultAuthRepository: AuthRepository {
     private func cancelRefreshWaiter(_ waiterID: UUID, key: RefreshKey) {
         guard var flight = inFlightRefreshes[key],
               let continuation = flight.waiters.removeValue(forKey: waiterID) else { return }
+        flight.waiterShouldContinue.removeValue(forKey: waiterID)
         // Keep the underlying refresh task alive until completion so a newly arriving
         // request for the same (epoch, refreshToken) still coalesces instead of duplicating.
         inFlightRefreshes[key] = flight
         continuation.resume(throwing: CancellationError())
     }
 
-    private func finishRefreshFlight(key: RefreshKey, id flightID: UUID, result: Result<String, Error>) {
+    private func finishRefreshFlight(key: RefreshKey, id flightID: UUID, result: Result<String, Error>) async {
         guard let flight = inFlightRefreshes[key], flight.id == flightID else { return }
         inFlightRefreshes[key] = nil
         let waiters = flight.waiters
@@ -702,6 +744,42 @@ actor DefaultAuthRepository: AuthRepository {
             return
         }
         guard flight.cancellationState.hasActiveWaiters else {
+            failAll(CancellationError())
+            return
+        }
+
+        // Only add suspension hops when at least one waiter supplied `shouldContinue`.
+        var eligibleWaiterIDs = Set<UUID>()
+        if flight.waiterShouldContinue.isEmpty {
+            for waiterID in waiters.keys where flight.cancellationState.isActive(waiterID) {
+                eligibleWaiterIDs.insert(waiterID)
+            }
+        } else {
+            for waiterID in waiters.keys where flight.cancellationState.isActive(waiterID) {
+                if let shouldContinue = flight.waiterShouldContinue[waiterID] {
+                    if await shouldContinue() {
+                        eligibleWaiterIDs.insert(waiterID)
+                    } else {
+                        flight.cancellationState.cancel(waiterID)
+                    }
+                } else {
+                    eligibleWaiterIDs.insert(waiterID)
+                }
+            }
+            guard flight.epoch == epoch else {
+                failAll(CancellationError())
+                return
+            }
+            guard isFeatureEnabled() else {
+                invalidate()
+                failAll(AuthError.featureUnavailable)
+                return
+            }
+        }
+
+        // Re-filter after awaiting `shouldContinue` so a waiter cancelled mid-await cannot trigger deletion.
+        eligibleWaiterIDs = eligibleWaiterIDs.filter { flight.cancellationState.isActive($0) }
+        guard !eligibleWaiterIDs.isEmpty else {
             failAll(CancellationError())
             return
         }
@@ -724,7 +802,7 @@ actor DefaultAuthRepository: AuthRepository {
             }
             let generation = accessGeneration
             for (waiterID, continuation) in waiters {
-                if flight.cancellationState.isActive(waiterID) {
+                if eligibleWaiterIDs.contains(waiterID), flight.cancellationState.isActive(waiterID) {
                     continuation.resume(returning: (accessToken: accessToken, generation: generation))
                 } else {
                     continuation.resume(throwing: CancellationError())
@@ -734,13 +812,25 @@ actor DefaultAuthRepository: AuthRepository {
             if flight.isStoredSession, let remoteError = error as? AuthRemoteError, remoteError == .unauthorized {
                 do {
                     try deleteStoredSession()
-                    failAll(SessionRejection.unauthorized)
+                    for (waiterID, continuation) in waiters {
+                        if eligibleWaiterIDs.contains(waiterID), flight.cancellationState.isActive(waiterID) {
+                            continuation.resume(throwing: SessionRejection.unauthorized)
+                        } else {
+                            continuation.resume(throwing: CancellationError())
+                        }
+                    }
                 } catch {
                     failAll(error)
                 }
                 return
             }
-            failAll(error)
+            for (waiterID, continuation) in waiters {
+                if eligibleWaiterIDs.contains(waiterID), flight.cancellationState.isActive(waiterID) {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(throwing: CancellationError())
+                }
+            }
         }
     }
 

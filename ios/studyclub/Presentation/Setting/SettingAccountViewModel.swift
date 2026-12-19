@@ -15,6 +15,13 @@ final class SettingAccountViewModel {
 
     enum Presentation: Equatable { case none, login, signup }
 
+    enum MemberRefreshOutcome: Equatable {
+        case member(Member)
+        case guest
+        case failed(String)
+        case ignored
+    }
+
     enum DiscordLinkState: Equatable {
         case hidden
         case unlinked(guidance: String, isBusy: Bool, errorMessage: String?)
@@ -45,8 +52,25 @@ final class SettingAccountViewModel {
     /// Login cleanup stays on the sheet until discard succeeds. Close dismisses only after that.
     private enum LoginCleanup { case cancel, close }
     private enum DiscordOperation { case refresh, unlink }
+    private struct PendingApplicationRefresh {
+        let expectedSessionToken: UUID?
+        let isApplicationEnabled: () -> Bool
+        let completion: @MainActor (MemberRefreshOutcome) -> Void
+    }
+    private struct ActiveApplicationRefreshGuard {
+        let operationID: UUID
+        let sessionToken: UUID
+        let isApplicationEnabled: () -> Bool
+    }
+    private struct ActiveApplicationRestoreGuard {
+        let operationID: UUID
+        let isApplicationEnabled: () -> Bool
+    }
     private var loginCleanup: LoginCleanup?
     private var activeDiscordOperation: DiscordOperation?
+    private var pendingApplicationRefresh: PendingApplicationRefresh?
+    private var activeApplicationRefreshGuard: ActiveApplicationRefreshGuard?
+    private var activeApplicationRestoreGuard: ActiveApplicationRestoreGuard?
     private let cleanupBlockedSubject: CurrentValueSubject<Bool, Never>
     private(set) var cleanupBlocked: Bool
 
@@ -65,6 +89,13 @@ final class SettingAccountViewModel {
     var nickname: String? {
         switch state {
         case let .member(nickname), let .logoutFailure(nickname): return nickname
+        default: return nil
+        }
+    }
+
+    var authenticatedMember: Member? {
+        switch state {
+        case .member, .logoutFailure: return currentMember
         default: return nil
         }
     }
@@ -335,12 +366,19 @@ final class SettingAccountViewModel {
     }
 
     func recheckSession() {
-        guard allows(.recheck), !isBusy else { return }
-        if discardFailed {
-            beginRestore(droppingPendingWork: true)
+        recheckSession(isApplicationEnabled: nil)
+    }
+
+    func recheckSession(isApplicationEnabled: (() -> Bool)?) {
+        if let isApplicationEnabled, !isApplicationEnabled() {
             return
         }
-        beginRestore(droppingPendingWork: false)
+        guard allows(.recheck), !isBusy else { return }
+        if discardFailed {
+            beginRestore(droppingPendingWork: true, isApplicationEnabled: isApplicationEnabled)
+            return
+        }
+        beginRestore(droppingPendingWork: false, isApplicationEnabled: isApplicationEnabled)
     }
 
     /// A sibling member feature confirmed an authentication failure. Do not cancel an active
@@ -449,9 +487,147 @@ final class SettingAccountViewModel {
         }
     }
 
+    /// Refreshes the confirmed member profile for Study Application via `restoreSession(shouldContinue:)` (`GET /api/me`),
+    /// gated by `auth.google-login` and live `isApplicationEnabled` (rather than `account.discord-link`),
+    /// without emitting transient `.checking`.
+    func refreshMemberForApplication(
+        expectedSessionToken: UUID? = nil,
+        isApplicationEnabled: @escaping () -> Bool = {
+            DevelopmentSettingsStore().isEnabled(FeatureFlag.studyApplication.definition)
+        },
+        queueIfBusy: Bool = false,
+        completion: @escaping @MainActor (MemberRefreshOutcome) -> Void
+    ) {
+        guard isApplicationEnabled() else {
+            completion(.ignored)
+            return
+        }
+        if let expectedSessionToken {
+            guard expectedSessionToken == currentMemberSessionToken else {
+                completion(.ignored)
+                return
+            }
+        }
+        guard isFeatureEnabled, case .member = state,
+              let sessionToken = currentMemberSessionToken, !isBusy else {
+            completion(.ignored)
+            return
+        }
+        if discordOperationID != nil {
+            if queueIfBusy {
+                let replaced = pendingApplicationRefresh
+                pendingApplicationRefresh = PendingApplicationRefresh(
+                    expectedSessionToken: expectedSessionToken,
+                    isApplicationEnabled: isApplicationEnabled,
+                    completion: completion
+                )
+                replaced?.completion(.ignored)
+            } else {
+                completion(.ignored)
+            }
+            return
+        }
+        beginDiscordOperation(.refresh) { [weak self] operationID, repository in
+            self?.activeApplicationRefreshGuard = ActiveApplicationRefreshGuard(
+                operationID: operationID,
+                sessionToken: sessionToken,
+                isApplicationEnabled: isApplicationEnabled
+            )
+            do {
+                let refreshed = try await repository.restoreSession { [weak self] in
+                    await self?.shouldContinueApplicationRefresh(operationID: operationID) ?? false
+                }
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken,
+                      isApplicationEnabled() else {
+                    completion(.ignored)
+                    return
+                }
+                guard self.isFeatureEnabled else {
+                    completion(.guest)
+                    return
+                }
+                self.finishDiscordOperation(operationID)
+                if let refreshed {
+                    self.currentMember = refreshed
+                    self.discordErrorMessage = nil
+                    if case let .member(existingNickname) = self.state, existingNickname != refreshed.nickname {
+                        self.publish(.member(nickname: refreshed.nickname))
+                    } else {
+                        self.publishDiscordState()
+                    }
+                    completion(.member(refreshed))
+                } else {
+                    self.currentMember = nil
+                    self.currentMemberSessionToken = nil
+                    self.discordErrorMessage = nil
+                    self.clearPresentedFlow()
+                    self.publish(.guest)
+                    completion(.guest)
+                }
+            } catch is CancellationError {
+                completion(.ignored)
+            } catch {
+                guard let self, self.isCurrentDiscordOperation(operationID),
+                      self.currentMemberSessionToken == sessionToken,
+                      isApplicationEnabled() else {
+                    completion(.ignored)
+                    return
+                }
+                self.finishDiscordOperation(operationID)
+                switch error as? AuthError {
+                case .featureUnavailable:
+                    self.applyFeatureOff()
+                    completion(.guest)
+                case .authenticationInvalid:
+                    self.currentMember = nil
+                    self.currentMemberSessionToken = nil
+                    self.discordErrorMessage = nil
+                    self.clearPresentedFlow()
+                    self.publish(.guest)
+                    completion(.guest)
+                case .connectionFailure:
+                    self.publishDiscordState()
+                    completion(.failed("연결을 확인하고 다시 시도해 주세요."))
+                default:
+                    self.publishDiscordState()
+                    completion(.failed("Discord 연동 상태를 확인하지 못했어요. 잠시 후 다시 시도해 주세요."))
+                }
+            }
+        }
+    }
+
+    private func shouldContinueApplicationRefresh(operationID: UUID) -> Bool {
+        guard isFeatureEnabled,
+              let active = activeApplicationRefreshGuard,
+              active.operationID == operationID,
+              discordOperationID == operationID,
+              currentMemberSessionToken == active.sessionToken else {
+            return false
+        }
+        return active.isApplicationEnabled()
+    }
+
+    private func drainPendingApplicationRefreshIfNeeded() {
+        guard let pending = pendingApplicationRefresh else { return }
+        pendingApplicationRefresh = nil
+        refreshMemberForApplication(
+            expectedSessionToken: pending.expectedSessionToken,
+            isApplicationEnabled: pending.isApplicationEnabled,
+            queueIfBusy: false,
+            completion: pending.completion
+        )
+    }
+
+    private func clearPendingApplicationRefresh() {
+        let pending = pendingApplicationRefresh
+        pendingApplicationRefresh = nil
+        pending?.completion(.ignored)
+    }
+
     private var isBusy: Bool { accountTask?.isCancelled == false }
 
-    private func beginRestore(droppingPendingWork: Bool) {
+    private func beginRestore(droppingPendingWork: Bool, isApplicationEnabled: (() -> Bool)? = nil) {
         guard isFeatureEnabled else { return }
         cancelDiscordOperation()
         currentMember = nil
@@ -460,6 +636,17 @@ final class SettingAccountViewModel {
         publish(.checking)
         clearPresentedFlow()
         begin { [weak self] operation, repository in
+            if let isApplicationEnabled {
+                self?.activeApplicationRestoreGuard = ActiveApplicationRestoreGuard(
+                    operationID: operation,
+                    isApplicationEnabled: isApplicationEnabled
+                )
+            }
+            defer {
+                if self?.activeApplicationRestoreGuard?.operationID == operation {
+                    self?.activeApplicationRestoreGuard = nil
+                }
+            }
             if droppingPendingWork {
                 do {
                     try await repository.discardPendingSignup()
@@ -472,9 +659,25 @@ final class SettingAccountViewModel {
                 guard self?.isCurrent(operation) == true, self?.isFeatureEnabled == true else { return }
                 self?.discardFailed = false
             }
-            do {
-                let member = try await repository.restoreSession()
+            if let isApplicationEnabled, !isApplicationEnabled() {
                 guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
+                self.publish(.connectionFailure)
+                return
+            }
+            do {
+                let member: Member?
+                if isApplicationEnabled != nil {
+                    member = try await repository.restoreSession { [weak self] in
+                        await self?.shouldContinueApplicationRestore(operationID: operation) ?? false
+                    }
+                } else {
+                    member = try await repository.restoreSession()
+                }
+                guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
+                if let isApplicationEnabled, !isApplicationEnabled() {
+                    self.publish(.connectionFailure)
+                    return
+                }
                 if let member {
                     self.currentMember = member
                     self.currentMemberSessionToken = UUID()
@@ -487,12 +690,30 @@ final class SettingAccountViewModel {
                     self.publish(.guest)
                 }
             } catch is CancellationError {
+                guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
+                if self.state == .checking {
+                    self.publish(.connectionFailure)
+                }
                 return
             } catch {
                 guard let self, self.isCurrent(operation), self.isFeatureEnabled else { return }
+                if let isApplicationEnabled, !isApplicationEnabled() {
+                    self.publish(.connectionFailure)
+                    return
+                }
                 self.applyRestore(error)
             }
         }
+    }
+
+    private func shouldContinueApplicationRestore(operationID: UUID) -> Bool {
+        guard isFeatureEnabled,
+              let active = activeApplicationRestoreGuard,
+              active.operationID == operationID,
+              self.operationID == operationID else {
+            return false
+        }
+        return active.isApplicationEnabled()
     }
 
     /// The repository is captured before the task waits. `self` is read again only after that wait,
@@ -500,6 +721,7 @@ final class SettingAccountViewModel {
     private func begin(_ work: @escaping @MainActor (UUID, any AuthRepository) async -> Void) {
         cancelDiscordOperation()
         accountTask?.cancel()
+        activeApplicationRestoreGuard = nil
         invalidateToken = nil
         let operationID = UUID()
         self.operationID = operationID
@@ -706,9 +928,14 @@ final class SettingAccountViewModel {
         let repository = repository
         discordTask = Task { @MainActor [weak self] in
             await work(operationID, repository)
-            guard let self, self.discordOperationID == operationID else { return }
-            self.finishDiscordOperation(operationID)
-            self.publishDiscordState()
+            guard let self else { return }
+            if self.discordOperationID == operationID {
+                self.finishDiscordOperation(operationID)
+                self.publishDiscordState()
+            }
+            if !Task.isCancelled, self.discordOperationID == nil {
+                self.drainPendingApplicationRefreshIfNeeded()
+            }
         }
     }
 
@@ -721,6 +948,7 @@ final class SettingAccountViewModel {
         discordTask = nil
         discordOperationID = nil
         activeDiscordOperation = nil
+        activeApplicationRefreshGuard = nil
     }
 
     private func cancelDiscordOperation() {
@@ -728,6 +956,8 @@ final class SettingAccountViewModel {
         discordTask = nil
         discordOperationID = nil
         activeDiscordOperation = nil
+        activeApplicationRefreshGuard = nil
+        clearPendingApplicationRefresh()
     }
 
     private func applyDiscordError(_ error: Error, defaultMessage: String) {

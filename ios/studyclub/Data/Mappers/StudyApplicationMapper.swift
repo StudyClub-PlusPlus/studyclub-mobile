@@ -143,6 +143,8 @@ enum StudyApplicationErrorMapper {
         }
     }
 
+    private static let answersPrefixUTF16 = Array("answers.".utf16)
+
     private static func parseInvalidInput(_ message: String?) -> (field: String?, reason: String?) {
         guard let trimmed = message?.javaTrimmed(),
               !trimmed.isEmpty else {
@@ -153,7 +155,10 @@ enum StudyApplicationErrorMapper {
         guard let separatorRange = trimmed.range(of: ": ", options: .backwards) else {
             return (nil, trimmed)
         }
-        let field = String(trimmed[..<separatorRange.lowerBound]).javaTrimmed()
+        let rawField = String(trimmed[..<separatorRange.lowerBound])
+        // Match `answers.` by UTF-16 code units so IDs starting with combining scalars (e.g. `"\u{0301}track "`)
+        // are not merged with `.` into a single Swift Character, and preserve trailing spaces in question IDs.
+        let field = rawField.utf16.starts(with: answersPrefixUTF16) ? rawField : rawField.javaTrimmed()
         let reason = String(trimmed[separatorRange.upperBound...]).javaTrimmed()
         return (field.isEmpty ? nil : field, reason.isEmpty ? nil : reason)
     }

@@ -4,15 +4,26 @@ import SwiftUI
 struct DevelopmentSettingsView: View {
     let onRepositoryChange: () -> Void
     let onAuthFlagChange: () -> Void
+    let onStudyApplicationFlagChange: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var viewModel: DevelopmentSettingsViewModel
     @State private var showsRepositoryPicker = false
     @State private var showsMockSessionPicker = false
 
-    init(onRepositoryChange: @escaping () -> Void, onAuthFlagChange: @escaping () -> Void = {}) {
+    init(
+        onRepositoryChange: @escaping () -> Void,
+        onAuthFlagChange: @escaping () -> Void = {},
+        onStudyApplicationFlagChange: @escaping () -> Void = {}
+    ) {
         self.onRepositoryChange = onRepositoryChange
         self.onAuthFlagChange = onAuthFlagChange
-        _viewModel = State(initialValue: DevelopmentSettingsViewModel(onAuthFlagChange: onAuthFlagChange))
+        self.onStudyApplicationFlagChange = onStudyApplicationFlagChange
+        _viewModel = State(
+            initialValue: DevelopmentSettingsViewModel(
+                onAuthFlagChange: onAuthFlagChange,
+                onStudyApplicationFlagChange: onStudyApplicationFlagChange
+            )
+        )
     }
 
     var body: some View {

@@ -28,6 +28,27 @@ final class StudyApplicationMapperTests: XCTestCase {
         XCTAssertEqual(
             StudyApplicationErrorMapper.mapHTTP(
                 status: 400,
+                data: Data(#"{"errorCode":"INVALID_INPUT","errorMessage":"answers.track: extra : max"}"#.utf8)
+            ),
+            .invalidInput(field: "answers.track: extra ", reason: "max")
+        )
+        XCTAssertEqual(
+            StudyApplicationErrorMapper.mapHTTP(
+                status: 400,
+                data: Data("{\"errorCode\":\"INVALID_INPUT\",\"errorMessage\":\"answers.\u{0301}track : max\"}".utf8)
+            ),
+            .invalidInput(field: "answers.\u{0301}track ", reason: "max")
+        )
+        XCTAssertEqual(
+            StudyApplicationErrorMapper.mapHTTP(
+                status: 400,
+                data: Data(#"{"errorCode":"INVALID_INPUT","errorMessage":"discordNickname : empty"}"#.utf8)
+            ),
+            .invalidInput(field: "discordNickname", reason: "empty")
+        )
+        XCTAssertEqual(
+            StudyApplicationErrorMapper.mapHTTP(
+                status: 400,
                 data: Data(#"{"errorCode":"INVALID_INPUT","errorMessage":"malformed"}"#.utf8)
             ),
             .invalidInput(field: nil, reason: "malformed")

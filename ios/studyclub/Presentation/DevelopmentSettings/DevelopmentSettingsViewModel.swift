@@ -7,6 +7,7 @@ final class DevelopmentSettingsViewModel {
     private let store = DevelopmentSettingsStore()
     private let flags = FeatureFlag.definitions
     private let onAuthFlagChange: () -> Void
+    private let onStudyApplicationFlagChange: () -> Void
     private(set) var repositoryMode: RepositoryMode
     private(set) var sections: [DevelopmentSettingSection] = []
 
@@ -30,20 +31,36 @@ final class DevelopmentSettingsViewModel {
         sections = [miscellaneous] + flagSections
     }
 
-    init(onAuthFlagChange: @escaping () -> Void = {}) {
+    convenience init(onAuthFlagChange: @escaping () -> Void = {}) {
+        self.init(onAuthFlagChange: onAuthFlagChange, onStudyApplicationFlagChange: {})
+    }
+
+    init(
+        onAuthFlagChange: @escaping () -> Void,
+        onStudyApplicationFlagChange: @escaping () -> Void
+    ) {
         self.onAuthFlagChange = onAuthFlagChange
+        self.onStudyApplicationFlagChange = onStudyApplicationFlagChange
         repositoryMode = store.repositoryMode
         updateSections()
     }
 
     func setFlag(id: String, isEnabled: Bool) {
         guard let flag = flags.first(where: { $0.id == id }) else { return }
-        store.setEnabled(isEnabled, for: flag, whenAuthFlagChanges: onAuthFlagChange)
+        store.setEnabled(
+            isEnabled,
+            for: flag,
+            whenAuthFlagChanges: onAuthFlagChange,
+            whenStudyApplicationFlagChanges: onStudyApplicationFlagChange
+        )
         updateSections()
     }
 
     func resetFlagsToDefaults() {
-        store.resetToDefaults(whenAuthFlagChanges: onAuthFlagChange)
+        store.resetToDefaults(
+            whenAuthFlagChanges: onAuthFlagChange,
+            whenStudyApplicationFlagChanges: onStudyApplicationFlagChange
+        )
         updateSections()
     }
 

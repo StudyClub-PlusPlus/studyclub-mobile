@@ -13,6 +13,7 @@ final class MyStudiesListViewModel {
     private var member: Member?
     private var requestTask: Task<Void, Never>?
     private(set) var isRefreshing = false
+    private var pendingRefresh = false
     private(set) var message: String?
     var statePublisher: AnyPublisher<State, Never> { stateSubject.eraseToAnyPublisher() }
     var onRefresh: (() -> Void)?
@@ -57,6 +58,7 @@ final class MyStudiesListViewModel {
         requestTask?.cancel()
         requestTask = nil
         isRefreshing = false
+        pendingRefresh = false
         guard isFeatureEnabled else { update(state: .unavailable); return }
         guard member != nil else { update(state: .guest); return }
         message = nil
@@ -69,6 +71,7 @@ final class MyStudiesListViewModel {
         requestTask = nil
         member = nil
         isRefreshing = false
+        pendingRefresh = false
         update(state: isFeatureEnabled ? state : .unavailable)
     }
 
@@ -92,11 +95,16 @@ final class MyStudiesListViewModel {
         return id
     }
 
-    func refresh() {
+    func refresh(queueIfBusy: Bool = false) {
         guard isFeatureEnabled else { return }
         if let onRefresh { onRefresh(); return }
         guard member != nil else { onSessionRecheck?(); return }
-        guard !isRefreshing else { return }
+        guard !isRefreshing else {
+            if queueIfBusy {
+                pendingRefresh = true
+            }
+            return
+        }
         load(keepingContent: true)
     }
 
@@ -114,30 +122,41 @@ final class MyStudiesListViewModel {
                 self.isRefreshing = false
                 let visibleStudies = studies.filter { $0.participantStatus != .deleted }
                 self.update(state: visibleStudies.isEmpty ? .empty : .content, items: visibleStudies.map(Self.card))
+                self.drainPendingRefreshIfNeeded()
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.requestTask = nil
                 self.isRefreshing = false
                 switch error as? RepositoryError {
                 case .unauthorized:
+                    self.pendingRefresh = false
                     self.member = nil
                     self.update(state: .guest)
                     self.onAuthenticationRequired?()
                 case .onboardingRequired:
+                    self.pendingRefresh = false
                     self.member = nil
                     self.message = "가입 정보를 확인한 뒤 다시 로그인해 주세요."
                     self.update(state: .guest)
                     self.onAuthenticationRequired?()
                 case .featureUnavailable:
+                    self.pendingRefresh = false
                     self.update(state: .unavailable)
                 default:
                     if keepingContent, !self.items.isEmpty {
                         self.message = "목록을 새로 불러오지 못했어요. 아래로 당겨 다시 시도해 주세요."
                         self.update(state: .content, items: self.items)
                     } else { self.update(state: .failure) }
+                    self.drainPendingRefreshIfNeeded()
                 }
             }
         }
+    }
+
+    private func drainPendingRefreshIfNeeded() {
+        guard pendingRefresh, isFeatureEnabled, member != nil, !isRefreshing else { return }
+        pendingRefresh = false
+        load(keepingContent: true)
     }
 
     private static func card(_ study: MyStudy) -> StudyCardCellViewModel {

@@ -8,6 +8,7 @@ final class MainViewController: UIViewController {
     }
 
     private let viewModel: MainViewModel
+    var onSelectStudy: ((Study.ID) -> Void)?
     private let collectionView: UICollectionView = {
         let view = UICollectionView(frame: .zero, collectionViewLayout: MainViewController.makeLayout())
         view.backgroundColor = .clear
@@ -69,8 +70,12 @@ final class MainViewController: UIViewController {
     }
 
     private func showDetail(studyID: Study.ID) {
-        let detail = DetailViewController(viewModel: DetailViewModel(studyID: studyID))
-        navigationController?.pushViewController(detail, animated: true)
+        if let onSelectStudy {
+            onSelectStudy(studyID)
+        } else {
+            let detail = DetailViewController(viewModel: DetailViewModel(studyID: studyID))
+            navigationController?.pushViewController(detail, animated: true)
+        }
     }
 
     private func configureView() {
