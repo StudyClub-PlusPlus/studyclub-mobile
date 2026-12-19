@@ -4,14 +4,14 @@ import XCTest
 
 @MainActor
 final class DetailViewModelTests: XCTestCase {
-    func testMissingDeliveryFormatOmitsOnlyThatMetadata() async {
-        let repository = DetailRepositoryDouble(deliveryFormat: nil)
+    func testNilCapacityOmitsOnlyCapacityMetadata() async {
+        let repository = DetailRepositoryDouble(capacity: nil)
         let model = DetailViewModel(studyID: "selected", repository: repository)
-        let content = expectation(description: "content without delivery format")
+        let content = expectation(description: "content without capacity")
         let subscription = model.statePublisher.filter { $0 == .content }.prefix(1).sink { _ in content.fulfill() }
         await fulfillment(of: [content], timeout: 2)
         XCTAssertEqual(model.title, "상세 응답")
-        XCTAssertEqual(model.metadataText, "스터디  ·  정원 8명")
+        XCTAssertEqual(model.metadataText, "스터디")
         withExtendedLifetime(subscription) {}
     }
 
@@ -26,7 +26,7 @@ final class DetailViewModelTests: XCTestCase {
                 XCTAssertEqual(model.title, "상세 응답")
                 XCTAssertEqual(model.category, "소프트웨어")
                 XCTAssertEqual(model.descriptionText, "전체 설명")
-                XCTAssertEqual(model.metadataText, "스터디  ·  온라인  ·  정원 8명")
+                XCTAssertEqual(model.metadataText, "스터디  ·  정원 8명")
                 XCTAssertEqual(model.recruitStatusText, "모집 중")
                 XCTAssertEqual(model.curriculum, "")
                 XCTAssertEqual(model.scheduleText, "2026. 10. 15. - 2026. 12. 15.")
@@ -125,13 +125,13 @@ private actor DetailRepositoryDouble: RepositoryProtocol {
     private(set) var requestedIDs: [Study.ID] = []
     let error: RepositoryError?
     let returnedID: Study.ID?
-    let deliveryFormat: DeliveryFormat?
+    let capacity: Int?
 
     init(shouldFail: Bool = false, error: RepositoryError? = nil, returnedID: Study.ID? = nil,
-         deliveryFormat: DeliveryFormat? = .online) {
+         capacity: Int? = 8) {
         self.error = error ?? (shouldFail ? .unavailable : nil)
         self.returnedID = returnedID
-        self.deliveryFormat = deliveryFormat
+        self.capacity = capacity
     }
 
     func fetchStudies(offset: Int) async throws -> StudyPage {
@@ -149,11 +149,10 @@ private actor DetailRepositoryDouble: RepositoryProtocol {
             category: .software,
             studyKind: .study,
             thumbnailURL: nil,
-            deliveryFormat: deliveryFormat,
             status: .open,
             recruitStatus: .recruiting,
             curriculum: "",
-            capacity: 8,
+            capacity: capacity,
             recruitDeadlineAt: nil,
             startAt: try! Date("2026-10-15T00:00:00Z", strategy: .iso8601),
             endAt: try! Date("2026-12-15T00:00:00Z", strategy: .iso8601)

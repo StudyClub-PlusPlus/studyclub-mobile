@@ -286,7 +286,7 @@ private actor RootListStub: RepositoryProtocol {
         if let failure { throw failure }
         return [MyStudy(id: "12", title: "표시 스터디", category: .software, studyKind: .study,
                         startAt: nil, endAt: nil, relation: .ongoing, participantStatus: .active,
-                        participantRole: .member, discordChannelUrl: nil, driveUrl: nil,
+                        participantRole: .member, captain: false, discordChannelUrl: nil, driveUrl: nil,
                         attendanceRate: nil, meetings: [])]
     }
 }

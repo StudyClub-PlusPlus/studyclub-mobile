@@ -12,8 +12,9 @@ struct MyStudyDTO: Decodable, Sendable {
     let startAt: String?
     let endAt: String?
     let relation: MyStudyRelation
-    let participantStatus: ParticipantStatus
+    let participantStatus: String
     let participantRole: ParticipantRole
+    let captain: Bool?
     let discordChannelUrl: String?
     let driveUrl: String?
     let attendanceRate: Double?

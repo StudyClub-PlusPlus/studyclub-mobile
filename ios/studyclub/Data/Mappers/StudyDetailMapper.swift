@@ -17,7 +17,6 @@ extension StudyDetailDTO {
             category: category,
             studyKind: studyKind,
             thumbnailURL: thumbnailURL,
-            deliveryFormat: deliveryFormat,
             status: status,
             recruitStatus: recruitStatus,
             curriculum: curriculum ?? "",

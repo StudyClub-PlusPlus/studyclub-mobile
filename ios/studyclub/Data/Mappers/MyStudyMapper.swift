@@ -21,6 +21,20 @@ extension MyStudyDTO {
             }
         }
 
+        let mappedStatus: ParticipantStatus
+        if let knownStatus = ParticipantStatus(rawValue: participantStatus) {
+            mappedStatus = knownStatus
+        } else if participantStatus == "PAUSED" {
+            // Legacy-server relation-based compatibility mapping so PAUSED does not break [MyStudyDTO] decoding while Domain stays free of paused.
+            switch relation {
+            case .completed: mappedStatus = .completed
+            case .withdrawn: mappedStatus = .withdrawn
+            case .upcoming, .ongoing: mappedStatus = .active
+            }
+        } else {
+            throw RepositoryError.invalidData
+        }
+
         let parsedStartAt = try MyStudyDateParser.parse(startAt)
         let parsedEndAt = try MyStudyDateParser.parse(endAt)
         let domainMeetings = try meetings.map { try $0.toDomain() }
@@ -33,8 +47,9 @@ extension MyStudyDTO {
             startAt: parsedStartAt,
             endAt: parsedEndAt,
             relation: relation,
-            participantStatus: participantStatus,
+            participantStatus: mappedStatus,
             participantRole: participantRole,
+            captain: captain ?? false,
             discordChannelUrl: discordChannelUrl,
             driveUrl: driveUrl,
             attendanceRate: attendanceRate,
@@ -45,7 +60,7 @@ extension MyStudyDTO {
 
 extension MyStudyMeetingDTO {
     func toDomain() throws -> MyStudyMeeting {
-        guard meetingId > 0, sequence >= 1 else {
+        guard meetingId > 0, sequence >= 0 else {
             throw RepositoryError.invalidData
         }
         guard let scheduledDate = try MyStudyDateParser.parse(scheduledAt) else {

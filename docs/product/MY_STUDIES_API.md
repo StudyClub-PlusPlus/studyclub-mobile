@@ -29,6 +29,7 @@
       "relation": "ONGOING",
       "participantStatus": "ACTIVE",
       "participantRole": "LEADER",
+      "captain": false,
       "discordChannelUrl": "https://discord.com/channels/...",
       "driveUrl": "https://drive.google.com/...",
       "attendanceRate": 0.83,
@@ -50,11 +51,18 @@
 
 `meetings`는 스터디 카드의 회차·출석 메타데이터다. 이 응답으로 캘린더나 주간 일정 기능을 만들지 않는다.
 
+## 상태·역할 계약
+
+- `relation`: `UPCOMING`, `ONGOING`, `COMPLETED`, `WITHDRAWN`
+- `participantStatus`: `ACTIVE`, `WITHDRAWN`, `COMPLETED`, `DELETED` (레거시 서버 응답으로 `[MyStudyDTO]` 디코딩이 깨지지 않도록 Data 매핑 경계에서 `"PAUSED"`는 `relation` 기준 호환 매핑으로 `.completed`/`.withdrawn`/`.active` 변환)
+- `participantRole`: `MEMBER`, `LEADER` (`CO_LEADER`는 사용하지 않음)
+- `captain`: `Bool?` (해당 스터디의 캡틴 여부; 생략 또는 `null` 시 하위 호환을 위해 `false`로 매핑)
+
 ## 응답과 화면 처리
 
 | HTTP/결과 | Repository 오류 또는 값 | 화면 동작 |
 |---|---|---|
-| `200`과 항목 있음 | `[MyStudy]` | content |
+| `200`과 항목 있음 | `[MyStudy]` (`DELETED` 제외 후 비면 empty) | content 또는 empty |
 | `200`과 빈 배열 | 빈 `[MyStudy]` | empty |
 | `401` | `.unauthorized`; 기존 인증 흐름에서 한 번 갱신 후에도 거부되면 세션 무효화 | guest 안내 후 세션 재확인 |
 | `403` (`ONBOARDING_REQUIRED`) | `.onboardingRequired` | 가입 정보 확인 안내 후 세션 재확인 |
@@ -65,6 +73,6 @@
 
 ## 매핑 검증
 
-Data 전용 DTO를 Domain의 `MyStudy`와 `MyStudyMeeting`으로 변환한다. `studyId`와 `meetingId`는 양수여야 한다. 제목은 공백을 제거한 뒤 비어 있으면 안 된다. 출석률은 제공된 경우 `0...1`이어야 한다. `sequence`는 1 이상이어야 하며 `scheduledAt`은 필수 UTC timestamp다. 날짜는 문법과 달력 날짜를 확인해 잘못된 날짜를 조용히 보정하지 않는다.
+Data 전용 DTO를 Domain의 `MyStudy`와 `MyStudyMeeting`으로 변환한다. `studyId`와 `meetingId`는 양수여야 한다. 제목은 공백을 제거한 뒤 비어 있으면 안 된다. 출석률은 제공된 경우 `0...1`이어야 한다. `sequence`는 0 이상이어야 하며(`0`은 레거시 PROD 킥오프 회차) `scheduledAt`은 필수 UTC timestamp다. 날짜는 문법과 달력 날짜를 확인해 잘못된 날짜를 조용히 보정하지 않는다.
 
 응답 필드를 추측해 추가하지 않는다. 실제 백엔드 기준이 바뀌면 API 계약 원문과 이 문서를 먼저 갱신한다.

@@ -1,25 +1,13 @@
 import XCTest
 @testable import studyclub
 
-/// Small synthetic contracts for the removed field; no live IDs or production-dependent tests.
+/// Small synthetic contracts for public detail decoding; no live IDs or production-dependent tests.
 final class StudyDetailContractTests: XCTestCase {
-    func testRetainsSuppliedDeliveryFormat() throws {
-        let detail = try decode(extra: #", "deliveryFormat": "ONLINE""#).toDomain()
-        XCTAssertEqual(detail.deliveryFormat, .online)
-    }
-
-    func testMissingAndNullDeliveryFormatDoNotHideValidStudy() throws {
-        for extra in ["", #", "deliveryFormat": null"#] {
+    func testDecodesValidDetailAndIgnoresUnknownOrLegacyKeys() throws {
+        for extra in ["", #", "deliveryFormat": "ONLINE""#, #", "extraField": "ignored""#] {
             let detail = try decode(extra: extra).toDomain()
             XCTAssertEqual(detail.id, "42")
             XCTAssertEqual(detail.title, "스터디")
-            XCTAssertNil(detail.deliveryFormat)
-        }
-    }
-
-    func testWrongTypeAndUnknownDeliveryFormatStillFail() {
-        for extra in [#", "deliveryFormat": 7"#, #", "deliveryFormat": "UNKNOWN""#] {
-            XCTAssertThrowsError(try decode(extra: extra))
         }
     }
 

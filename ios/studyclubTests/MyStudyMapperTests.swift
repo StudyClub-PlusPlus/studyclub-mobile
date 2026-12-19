@@ -20,8 +20,9 @@ final class MyStudyMapperTests: XCTestCase {
             startAt: "2026-09-01T00:00:00Z",
             endAt: "2026-11-10T00:00:00Z",
             relation: .ongoing,
-            participantStatus: .active,
+            participantStatus: "ACTIVE",
             participantRole: .leader,
+            captain: true,
             discordChannelUrl: "https://discord.com/channels/123",
             driveUrl: "https://drive.google.com/drive/folders/123",
             attendanceRate: 0.83,
@@ -37,6 +38,7 @@ final class MyStudyMapperTests: XCTestCase {
         XCTAssertEqual(domain.relation, .ongoing)
         XCTAssertEqual(domain.participantStatus, .active)
         XCTAssertEqual(domain.participantRole, .leader)
+        XCTAssertTrue(domain.captain)
         XCTAssertEqual(domain.discordChannelUrl, "https://discord.com/channels/123")
         XCTAssertEqual(domain.driveUrl, "https://drive.google.com/drive/folders/123")
         XCTAssertEqual(domain.attendanceRate, 0.83)
@@ -90,10 +92,128 @@ final class MyStudyMapperTests: XCTestCase {
             XCTAssertEqual(domain.participantRole, role)
         }
         for status in ParticipantStatus.allCases {
-            let dto = makeDTO(participantStatus: status)
+            let dto = makeDTO(participantStatus: status.rawValue)
             let domain = try dto.toDomain()
             XCTAssertEqual(domain.participantStatus, status)
         }
+        XCTAssertFalse(try makeDTO(captain: false).toDomain().captain)
+        XCTAssertTrue(try makeDTO(captain: true).toDomain().captain)
+        XCTAssertFalse(try makeDTO(captain: nil).toDomain().captain)
+    }
+
+    func testDecodesDeletedStatusAndDefaultsOmittedOrNullCaptainAndMapsLegacyPausedSafely() throws {
+        let mixedListJSON = """
+        {
+          "items": [
+            {
+              "studyId": 12,
+              "title": "삭제된 스터디",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "WITHDRAWN",
+              "participantStatus": "DELETED",
+              "participantRole": "MEMBER",
+              "captain": false,
+              "meetings": []
+            },
+            {
+              "studyId": 13,
+              "title": "captain 생략 스터디",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "ONGOING",
+              "participantStatus": "ACTIVE",
+              "participantRole": "LEADER",
+              "meetings": []
+            },
+            {
+              "studyId": 14,
+              "title": "captain null 스터디",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "ONGOING",
+              "participantStatus": "ACTIVE",
+              "participantRole": "MEMBER",
+              "captain": null,
+              "meetings": []
+            },
+            {
+              "studyId": 15,
+              "title": "레거시 PAUSED 진행 중",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "ONGOING",
+              "participantStatus": "PAUSED",
+              "participantRole": "MEMBER",
+              "captain": false,
+              "meetings": []
+            },
+            {
+              "studyId": 16,
+              "title": "레거시 PAUSED 완주",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "COMPLETED",
+              "participantStatus": "PAUSED",
+              "participantRole": "MEMBER",
+              "captain": false,
+              "meetings": []
+            },
+            {
+              "studyId": 17,
+              "title": "레거시 PAUSED 중단",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "WITHDRAWN",
+              "participantStatus": "PAUSED",
+              "participantRole": "MEMBER",
+              "captain": false,
+              "meetings": []
+            },
+            {
+              "studyId": 18,
+              "title": "레거시 PAUSED 시작 전",
+              "category": "SOFTWARE",
+              "studyKind": "STUDY",
+              "relation": "UPCOMING",
+              "participantStatus": "PAUSED",
+              "participantRole": "MEMBER",
+              "captain": false,
+              "meetings": []
+            }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(MyStudyListResponseDTO.self, from: Data(mixedListJSON.utf8)).toDomain()
+        XCTAssertEqual(decoded.count, 7)
+        XCTAssertEqual(decoded[0].participantStatus, .deleted)
+        XCTAssertFalse(decoded[0].captain)
+        XCTAssertEqual(decoded[1].participantRole, .leader)
+        XCTAssertFalse(decoded[1].captain)
+        XCTAssertFalse(decoded[2].captain)
+        XCTAssertEqual(decoded[3].participantStatus, .active)
+        XCTAssertEqual(decoded[4].participantStatus, .completed)
+        XCTAssertEqual(decoded[5].participantStatus, .withdrawn)
+        XCTAssertEqual(decoded[6].participantStatus, .active)
+
+        XCTAssertThrowsError(try makeDTO(participantStatus: "UNKNOWN").toDomain()) { error in
+            XCTAssertEqual(error as? RepositoryError, .invalidData)
+        }
+
+        let coLeaderJSON = """
+        {
+          "studyId": 18,
+          "title": "구 역할 스터디",
+          "category": "SOFTWARE",
+          "studyKind": "STUDY",
+          "relation": "ONGOING",
+          "participantStatus": "ACTIVE",
+          "participantRole": "CO_LEADER",
+          "captain": false,
+          "meetings": []
+        }
+        """
+        XCTAssertThrowsError(try JSONDecoder().decode(MyStudyDTO.self, from: Data(coLeaderJSON.utf8)))
     }
 
     func testRejectsInvalidStudyId() {
@@ -143,7 +263,19 @@ final class MyStudyMapperTests: XCTestCase {
         }
     }
 
-    func testRejectsInvalidMeetingIdentityOrSequence() {
+    func testAcceptsKickoffSequenceZeroAndRejectsNegativeSequenceOrInvalidMeetingId() throws {
+        let kickoffMeeting = MyStudyMeetingDTO(
+            meetingId: 99,
+            sequence: 0,
+            scheduledAt: "2026-09-02T11:00:00Z",
+            startAt: nil,
+            endAt: nil,
+            attendanceStatus: nil,
+            countedInRate: false
+        )
+        let mappedKickoff = try makeDTO(meetings: [kickoffMeeting]).toDomain()
+        XCTAssertEqual(mappedKickoff.meetings.first?.sequence, 0)
+
         let invalidIdMeeting = MyStudyMeetingDTO(
             meetingId: 0,
             sequence: 1,
@@ -157,16 +289,16 @@ final class MyStudyMapperTests: XCTestCase {
             XCTAssertEqual(error as? RepositoryError, .invalidData)
         }
 
-        let invalidSeqMeeting = MyStudyMeetingDTO(
+        let negativeSeqMeeting = MyStudyMeetingDTO(
             meetingId: 100,
-            sequence: 0,
+            sequence: -1,
             scheduledAt: "2026-09-02T11:00:00Z",
             startAt: nil,
             endAt: nil,
             attendanceStatus: nil,
             countedInRate: false
         )
-        XCTAssertThrowsError(try makeDTO(meetings: [invalidSeqMeeting]).toDomain()) { error in
+        XCTAssertThrowsError(try makeDTO(meetings: [negativeSeqMeeting]).toDomain()) { error in
             XCTAssertEqual(error as? RepositoryError, .invalidData)
         }
     }
@@ -193,8 +325,9 @@ final class MyStudyMapperTests: XCTestCase {
         startAt: String? = "2026-10-15T00:00:00Z",
         endAt: String? = "2026-12-15T00:00:00Z",
         relation: MyStudyRelation = .ongoing,
-        participantStatus: ParticipantStatus = .active,
+        participantStatus: String = "ACTIVE",
         participantRole: ParticipantRole = .member,
+        captain: Bool? = false,
         discordChannelUrl: String? = "https://discord.gg/example",
         driveUrl: String? = "https://drive.google.com/example",
         attendanceRate: Double? = 0.95,
@@ -210,6 +343,7 @@ final class MyStudyMapperTests: XCTestCase {
             relation: relation,
             participantStatus: participantStatus,
             participantRole: participantRole,
+            captain: captain,
             discordChannelUrl: discordChannelUrl,
             driveUrl: driveUrl,
             attendanceRate: attendanceRate,

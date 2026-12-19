@@ -9,15 +9,14 @@ enum MyStudyRelation: String, Decodable, CaseIterable, Sendable {
 
 enum ParticipantStatus: String, Decodable, CaseIterable, Sendable {
     case active = "ACTIVE"
-    case paused = "PAUSED"
     case withdrawn = "WITHDRAWN"
     case completed = "COMPLETED"
+    case deleted = "DELETED"
 }
 
 enum ParticipantRole: String, Decodable, CaseIterable, Sendable {
     case member = "MEMBER"
     case leader = "LEADER"
-    case coLeader = "CO_LEADER"
 }
 
 enum AttendanceStatus: String, Decodable, CaseIterable, Sendable {
@@ -47,6 +46,7 @@ struct MyStudy: Identifiable, Hashable, Sendable {
     let relation: MyStudyRelation
     let participantStatus: ParticipantStatus
     let participantRole: ParticipantRole
+    let captain: Bool
     let discordChannelUrl: String?
     let driveUrl: String?
     let attendanceRate: Double?

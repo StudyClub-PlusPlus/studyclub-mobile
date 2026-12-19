@@ -7,7 +7,6 @@ struct StudyDetailDTO: Decodable, Sendable {
     let category: StudyCategory
     let studyKind: StudyKind
     let thumbnailURL: URL?
-    let deliveryFormat: DeliveryFormat?
     let status: StudyStatus
     let recruitStatus: RecruitStatus?
     let curriculum: String?
@@ -17,7 +16,7 @@ struct StudyDetailDTO: Decodable, Sendable {
     let endAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, description, category, studyKind, deliveryFormat
+        case id, title, description, category, studyKind
         case status, recruitStatus, curriculum, capacity, recruitDeadlineAt, startAt, endAt
         case thumbnailURL = "thumbnailUrl"
     }

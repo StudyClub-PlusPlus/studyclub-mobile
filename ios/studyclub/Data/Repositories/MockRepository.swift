@@ -32,11 +32,19 @@ struct MockRepository: RepositoryProtocol {
         [
             MyStudy(id: "12", title: "DDIA 함께 읽기", category: .software, studyKind: .study,
                     startAt: nil, endAt: nil, relation: .ongoing, participantStatus: .active,
-                    participantRole: .member, discordChannelUrl: nil, driveUrl: nil,
+                    participantRole: .member, captain: false, discordChannelUrl: nil, driveUrl: nil,
                     attendanceRate: nil, meetings: []),
             MyStudy(id: "24", title: "Swift로 배우는 앱 개발과 함께 나누는 긴 스터디 제목", category: .software, studyKind: .study,
                     startAt: nil, endAt: nil, relation: .upcoming, participantStatus: .active,
-                    participantRole: .leader, discordChannelUrl: nil, driveUrl: nil,
+                    participantRole: .leader, captain: false, discordChannelUrl: nil, driveUrl: nil,
+                    attendanceRate: nil, meetings: []),
+            MyStudy(id: "36", title: "코틀린 코루틴 파헤치기", category: .software, studyKind: .study,
+                    startAt: nil, endAt: nil, relation: .completed, participantStatus: .completed,
+                    participantRole: .leader, captain: true, discordChannelUrl: nil, driveUrl: nil,
+                    attendanceRate: nil, meetings: []),
+            MyStudy(id: "48", title: "CS 기초 스터디", category: .other, studyKind: .study,
+                    startAt: nil, endAt: nil, relation: .withdrawn, participantStatus: .withdrawn,
+                    participantRole: .member, captain: false, discordChannelUrl: nil, driveUrl: nil,
                     attendanceRate: nil, meetings: [])
         ]
     }
@@ -103,7 +111,6 @@ struct MockRepository: RepositoryProtocol {
             category: category,
             studyKind: .study,
             thumbnailURL: nil,
-            deliveryFormat: .online,
             status: .open,
             recruitStatus: recruitStatus,
             curriculum: curriculum,
