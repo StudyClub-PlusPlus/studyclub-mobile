@@ -4,7 +4,7 @@
 
 ## Current foundation
 
-The app catalog in `ios/studyclub/Domain/Configuration/FeatureFlag.swift` contains Ready study.detail-api, study.list-api, study.design-system, auth.google-login, account.mypage, study.my-studies and study.search, and InProgress `account.discord-link`. Normal Debug and Release builds default Ready ON and InProgress OFF; STAGE builds default all flags ON. Both Debug and Release resolve persisted overrides before stage defaults. Only Debug exposes developer settings and mutation/reset methods. Repository mode alone differs: Debug follows its saved Mock/Real selection; Release always uses Real. Feature flags never select Mock/Real.
+The app catalog in `ios/studyclub/Domain/Configuration/FeatureFlag.swift` contains Ready study.detail-api, study.list-api, study.design-system, auth.google-login, account.mypage, study.my-studies and study.search, and InProgress `account.discord-link` and `study.application`. Normal Debug and Release builds default Ready ON and InProgress OFF; STAGE builds default all flags ON. Both Debug and Release resolve persisted overrides before stage defaults. Only Debug exposes developer settings and mutation/reset methods. Repository mode alone differs: Debug follows its saved Mock/Real selection; Release always uses Real. Feature flags never select Mock/Real.
 
 On 2026-10-23, the user explicitly selected default ON for study.list-api and study.design-system (SC72). This rollout decision changes their stage to Ready; it is not new evidence of deployment-specific QA. Existing saved overrides remain effective until reset.
 
@@ -31,6 +31,10 @@ The `auth.google-login` definition is Ready (default ON). Despite its name, it g
 ## Discord link · #83
 
 `account.discord-link` is InProgress (default OFF in normal Debug/Release, ON in STAGE). When OFF, `MyPageViewController` hides the Discord card while preserving the existing account card layout. `DefaultAuthRepository` checks `account.discord-link` both on entry and inside the `withAuthorization` request closure before retries (so a mid-flight toggle OFF blocks `401` retries with `AuthError.featureUnavailable`), while `MockAuthRepository` checks on entry only (`restoreSession()` still decodes `/api/me` fields cleanly). `MainTabBarController.presentProfile` refreshes `account.discord-link` on `SettingAccountViewModel` before presenting `MyPageViewController`, so Development Settings toggles take effect on the next profile modal open.
+
+## Study application · #82
+
+`study.application` is InProgress (default OFF in normal Debug/Release, ON in STAGE). PR 1 adds the flag, Domain/Data contracts, validation, error mapping, and `MockRepository` stateful sample form without UI changes. `Repository` evaluates `isStudyApplicationEnabled` live before sending a request (on entry and inside `authorization.withAuthorization` prior to invoking the operation), on `401` before propagating `AuthRemoteError.unauthorized` (blocking both token refresh and credential deletion once OFF), and again on the retry attempt before resending if the flag flipped OFF during refresh. Post-response flag checks are intentionally omitted so already-committed `201 Created` (and `200 OK`) responses are never masked as unavailable. `MockRepository` checks `study.application` on entry to the three application methods.
 
 ## Add a feature
 

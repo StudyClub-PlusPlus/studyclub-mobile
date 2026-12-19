@@ -6,6 +6,9 @@ enum StudyRouter: URLRequestConvertible {
     case searchStudies(query: StudySearchQuery, offset: Int, limit: Int, timeZone: String? = nil)
     case study(id: Study.ID, timeZone: String? = nil)
     case myStudies(accessToken: String)
+    case myApplicationStatus(studyID: Study.ID, accessToken: String)
+    case applicationForm(studyID: Study.ID)
+    case submitApplication(studyID: Study.ID, accessToken: String, body: SubmitStudyApplicationRequestDTO)
 
     private static let baseURL = APIHost.root.appending(path: "api/")
     private static let maxTimeZoneLength = 64
@@ -48,12 +51,20 @@ enum StudyRouter: URLRequestConvertible {
     private static let fixedOffsetPattern = #"\A(?:GMT|UTC|UT)?[+-]\d{1,2}(?::?\d{2})?(?::?\d{2})?\z"#
     private static let posixRulePattern = #"\A[A-Z]{3}\d[A-Z]{3}\z"#
 
-    private var method: HTTPMethod { .get }
+    private var method: HTTPMethod {
+        switch self {
+        case .submitApplication: .post
+        default: .get
+        }
+    }
 
     private var path: String {
         switch self {
-        case .studies, .searchStudies, .study: "studies"
-        case .myStudies: "me/studies"
+        case .studies, .searchStudies, .study,
+             .myApplicationStatus, .applicationForm, .submitApplication:
+            "studies"
+        case .myStudies:
+            "me/studies"
         }
     }
 
@@ -138,14 +149,33 @@ enum StudyRouter: URLRequestConvertible {
             url = components.url!
         case .myStudies:
             break
+        case let .myApplicationStatus(studyID, _):
+            url = url.appending(path: studyID).appending(path: "applications").appending(path: "me")
+        case let .applicationForm(studyID):
+            url = url.appending(path: studyID).appending(path: "application-form")
+        case let .submitApplication(studyID, _, _):
+            url = url.appending(path: studyID).appending(path: "applications")
         }
         var request = URLRequest(url: url)
         request.method = method
         request.headers = headers
-        if case let .myStudies(accessToken) = self {
+        switch self {
+        case let .myStudies(accessToken):
             let token = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !token.isEmpty else { throw RepositoryError.unauthorized }
             request.headers.add(.authorization(bearerToken: token))
+        case let .myApplicationStatus(_, accessToken):
+            let token = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !token.isEmpty else { throw StudyApplicationError.unauthorized }
+            request.headers.add(.authorization(bearerToken: token))
+        case let .submitApplication(_, accessToken, body):
+            let token = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !token.isEmpty else { throw StudyApplicationError.unauthorized }
+            request.headers.add(.authorization(bearerToken: token))
+            request.headers.add(.contentType("application/json"))
+            request.httpBody = try body.encodeJSONData()
+        default:
+            break
         }
         return request
     }
