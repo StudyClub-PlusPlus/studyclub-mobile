@@ -35,7 +35,9 @@ struct Repository: RepositoryProtocol {
             try Task.checkCancellation()
             try validatePage(response, expectedOffset: offset)
             return StudyPage(studies: response.items.map { $0.toDomain() },
-                             totalCount: response.total, offset: response.offset)
+                             totalCount: response.total,
+                             offset: response.offset,
+                             displayTimeZone: response.displayTimeZone)
         } catch {
             throw mapError(error)
         }
@@ -64,7 +66,10 @@ struct Repository: RepositoryProtocol {
             try Task.checkCancellation()
             try validatePage(response, expectedOffset: offset)
             let studies = response.items.map { $0.toDomain() }
-            return StudyPage(studies: studies, totalCount: response.total, offset: response.offset)
+            return StudyPage(studies: studies,
+                             totalCount: response.total,
+                             offset: response.offset,
+                             displayTimeZone: response.displayTimeZone)
         } catch {
             throw mapError(error)
         }

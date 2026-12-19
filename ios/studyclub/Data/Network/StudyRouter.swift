@@ -2,12 +2,51 @@ import Alamofire
 import Foundation
 
 enum StudyRouter: URLRequestConvertible {
-    case studies(offset: Int, limit: Int)
-    case searchStudies(query: StudySearchQuery, offset: Int, limit: Int)
-    case study(id: Study.ID)
+    case studies(offset: Int, limit: Int, timeZone: String? = nil)
+    case searchStudies(query: StudySearchQuery, offset: Int, limit: Int, timeZone: String? = nil)
+    case study(id: Study.ID, timeZone: String? = nil)
     case myStudies(accessToken: String)
 
     private static let baseURL = APIHost.root.appending(path: "api/")
+    private static let maxTimeZoneLength = 64
+    private static let utcAliases: Set<String> = [
+        "UTC", "Etc/UTC", "Etc/UCT", "UCT", "Etc/Universal", "Universal",
+        "Etc/Zulu", "Zulu", "GMT", "Etc/GMT", "GMT0", "Etc/GMT0",
+        "Etc/GMT+0", "Etc/GMT-0", "Etc/Greenwich", "Greenwich"
+    ]
+    private static let linkAliases: [String: String] = [
+        "ROK": "Asia/Seoul",
+        "Japan": "Asia/Tokyo",
+        "PRC": "Asia/Shanghai",
+        "Hongkong": "Asia/Hong_Kong",
+        "Singapore": "Asia/Singapore",
+        "GB": "Europe/London",
+        "GB-Eire": "Europe/London",
+        "US/Alaska": "America/Anchorage",
+        "US/Arizona": "America/Phoenix",
+        "US/Central": "America/Chicago",
+        "US/East-Indiana": "America/Indiana/Indianapolis",
+        "US/Eastern": "America/New_York",
+        "US/Hawaii": "Pacific/Honolulu",
+        "US/Mountain": "America/Denver",
+        "US/Pacific": "America/Los_Angeles",
+        "Canada/Atlantic": "America/Halifax",
+        "Canada/Central": "America/Winnipeg",
+        "Canada/Eastern": "America/Toronto",
+        "Canada/Mountain": "America/Edmonton",
+        "Canada/Newfoundland": "America/St_Johns",
+        "Canada/Pacific": "America/Vancouver"
+    ]
+    private static let allowedAreaPrefixes: [String] = [
+        "Africa/", "America/", "Antarctica/", "Arctic/", "Asia/",
+        "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/"
+    ]
+    private static let disallowedRuleNames: Set<String> = [
+        "CET", "EET", "MET", "WET", "EST", "MST", "HST"
+    ]
+    private static let etcOffsetPattern = #"\AEtc/GMT[+-]\d{1,2}\z"#
+    private static let fixedOffsetPattern = #"\A(?:GMT|UTC|UT)?[+-]\d{1,2}(?::?\d{2})?(?::?\d{2})?\z"#
+    private static let posixRulePattern = #"\A[A-Z]{3}\d[A-Z]{3}\z"#
 
     private var method: HTTPMethod { .get }
 
@@ -20,21 +59,66 @@ enum StudyRouter: URLRequestConvertible {
 
     private var headers: HTTPHeaders { [.accept("application/json")] }
 
+    /// Normalizes a device time zone identifier to match backend `TimeZoneIds.normalize`.
+    /// Common aliases (e.g. `ROK`, `US/Pacific`, `Etc/UTC`, `GMT`) are mapped to canonical IDs.
+    /// After alias normalization, only `"UTC"` or standard IANA continent/ocean areas (`Africa/`, `America/`,
+    /// `Antarctica/`, `Arctic/`, `Asia/`, `Atlantic/`, `Australia/`, `Europe/`, `Indian/`, `Pacific/`)
+    /// are accepted so legacy/non-standard Foundation IDs (`US/Pacific-New`, `Canada/East-Saskatchewan`)
+    /// never cause HTTP 400 on STAGE. Unrecognized, fixed-offset, or rule-only IDs return `nil` so
+    /// `?timeZone=` is omitted and the server safely falls back to the member's profile or `Asia/Seoul`.
+    static func normalizedTimeZoneQueryValue(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= maxTimeZoneLength else { return nil }
+        if utcAliases.contains(trimmed) {
+            return "UTC"
+        }
+        if trimmed.hasPrefix("SystemV/") || disallowedRuleNames.contains(trimmed) {
+            return nil
+        }
+        if trimmed.range(of: etcOffsetPattern, options: .regularExpression) != nil
+            || trimmed.range(of: fixedOffsetPattern, options: .regularExpression) != nil
+            || trimmed.range(of: posixRulePattern, options: .regularExpression) != nil {
+            return nil
+        }
+        let candidate = linkAliases[trimmed] ?? trimmed
+        guard candidate.count <= maxTimeZoneLength else { return nil }
+        guard allowedAreaPrefixes.contains(where: { candidate.hasPrefix($0) }) else {
+            return nil
+        }
+        let segments = candidate.split(separator: "/", omittingEmptySubsequences: false)
+        guard segments.count >= 2, !segments.contains(where: \.isEmpty) else {
+            return nil
+        }
+        guard TimeZone(identifier: candidate) != nil else {
+            return nil
+        }
+        return candidate
+    }
+
     func asURLRequest() throws -> URLRequest {
         var url = Self.baseURL.appending(path: path)
-        if case let .study(id) = self {
+        switch self {
+        case let .study(id, timeZone):
             url = url.appending(path: id)
-        }
-        if case let .studies(offset, limit) = self {
+            if let validTimeZone = Self.normalizedTimeZoneQueryValue(timeZone) {
+                var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+                components.queryItems = [URLQueryItem(name: "timeZone", value: validTimeZone)]
+                url = components.url!
+            }
+        case let .studies(offset, limit, timeZone):
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-            components.queryItems = [
+            var items = [
                 URLQueryItem(name: "status", value: "RECRUITING"),
                 URLQueryItem(name: "offset", value: String(offset)),
                 URLQueryItem(name: "limit", value: String(limit))
             ]
+            if let validTimeZone = Self.normalizedTimeZoneQueryValue(timeZone) {
+                items.append(URLQueryItem(name: "timeZone", value: validTimeZone))
+            }
+            components.queryItems = items
             url = components.url!
-        }
-        if case let .searchStudies(query, offset, limit) = self {
+        case let .searchStudies(query, offset, limit, timeZone):
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
             var items = [
                 URLQueryItem(name: "keyword", value: query.keyword),
@@ -47,8 +131,13 @@ enum StudyRouter: URLRequestConvertible {
             if let category = query.category {
                 items.append(URLQueryItem(name: "category", value: category.rawValue))
             }
+            if let validTimeZone = Self.normalizedTimeZoneQueryValue(timeZone) {
+                items.append(URLQueryItem(name: "timeZone", value: validTimeZone))
+            }
             components.queryItems = items
             url = components.url!
+        case .myStudies:
+            break
         }
         var request = URLRequest(url: url)
         request.method = method

@@ -22,18 +22,23 @@ struct StudyCardCellViewModel: Identifiable, Hashable {
         category = study.category.displayText
         title = study.title
         summary = study.summary
+        let baseMemberText: String
         if let capacity = study.capacity {
-            memberText = "참여 \(study.participantCount)/\(capacity)명"
+            baseMemberText = "참여 \(study.participantCount)/\(capacity)명"
         } else {
-            memberText = "참여 \(study.participantCount)명 · 정원 제한 없음"
+            baseMemberText = "참여 \(study.participantCount)명 · 정원 제한 없음"
+        }
+        if let schedule = study.schedule?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !schedule.isEmpty {
+            memberText = "\(baseMemberText) · \(schedule)"
+        } else {
+            memberText = baseMemberText
         }
         switch study.phase {
         case .recruiting:
-            statusText = study.closingSoon ? "모집 중 · 마감 임박" : "모집 중"
-        case .ongoing:
-            statusText = "진행 중"
-        case .closed:
-            statusText = "종료"
+            statusText = study.closingSoon ? "\(study.phase.displayText) · 마감 임박" : study.phase.displayText
+        case .upcoming, .ongoing, .closed:
+            statusText = study.phase.displayText
         }
     }
 }

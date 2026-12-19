@@ -21,13 +21,25 @@ extension StudyDetailDTO {
             recruitStatus: recruitStatus,
             curriculum: curriculum ?? "",
             capacity: capacity,
-            recruitDeadlineAt: try parseDate(recruitDeadlineAt),
-            startAt: try parseDate(startAt),
-            endAt: try parseDate(endAt)
+            recruitDeadlineAt: try StudyDateParser.parse(recruitDeadlineAt),
+            startAt: try StudyDateParser.parse(startAt),
+            endAt: try StudyDateParser.parse(endAt),
+            phase: phase,
+            canApply: canApply,
+            displayTimeZone: displayTimeZone,
+            schedule: schedule,
+            recruitmentTimeZoneLabel: recruitmentTimeZoneLabel,
+            endDate: endDate,
+            startAtFormatted: startAtFormatted?.toDomain(),
+            recruitDeadlineFormatted: recruitDeadlineFormatted?.toDomain(),
+            kickoffAt: try? StudyDateParser.parse(kickoffAt),
+            kickoffAtFormatted: kickoffAtFormatted?.toDomain()
         )
     }
+}
 
-    private func parseDate(_ value: String?) throws -> Date? {
+enum StudyDateParser {
+    static func parse(_ value: String?) throws -> Date? {
         guard let value else { return nil }
         let formatter = ISO8601DateFormatter()
         if let date = formatter.date(from: value) {

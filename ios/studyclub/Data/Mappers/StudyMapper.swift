@@ -2,7 +2,7 @@ import Foundation
 
 extension StudyDTO {
     func toDomain() -> Study {
-        return Study(
+        Study(
             id: String(studyId),
             category: category,
             title: title,
@@ -10,7 +10,14 @@ extension StudyDTO {
             participantCount: currentApplicants,
             capacity: capacity,
             phase: phase,
-            closingSoon: closingSoon
+            closingSoon: closingSoon,
+            schedule: schedule,
+            recruitmentTimeZoneLabel: recruitmentTimeZoneLabel,
+            canApply: canApply,
+            startAtFormatted: startAtFormatted?.toDomain(),
+            recruitDeadlineFormatted: recruitDeadlineFormatted?.toDomain(),
+            kickoffAt: try? StudyDateParser.parse(kickoffAt),
+            kickoffAtFormatted: kickoffAtFormatted?.toDomain()
         )
     }
 }

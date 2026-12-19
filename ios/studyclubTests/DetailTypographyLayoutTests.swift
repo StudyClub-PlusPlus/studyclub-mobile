@@ -13,7 +13,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
 
         let detail = makeStudyDetail(
             title: "UIKit 아키텍처와 Korean 타이포그래피 위계 정리 스터디",
-            description: "긴 한국어 본문이 자연스럽게 줄바꿈되고 어절 단위로 읽히는지 확인하는 스터디 설명입니다.",
+            description: "긴 한국어 본문이 자연스럽게 줄바꿈되고 [가이드](https://studyclub.example.com) 링크와 함께 읽히는지 확인하는 스터디 설명입니다.",
             curriculum: "1주차: 타이포 위계\n2주차: 여백 리듬\n3주차: Dynamic Type"
         )
         let (viewController, window, views) = try renderDetail(detail, category: .large)
@@ -25,7 +25,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         let largeTraits = UITraitCollection(preferredContentSizeCategory: .large)
         let titleSize = views.titleLabel.font.pointSize
         let sectionSize = views.curriculumTitleLabel.font.pointSize
-        let descriptionAttrs = try XCTUnwrap(views.descriptionLabel.attributedText)
+        let descriptionAttrs = try XCTUnwrap(views.descriptionTextView.attributedText)
         let descriptionFont = try XCTUnwrap(descriptionAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let bodySmallSize = views.metadataLabel.font.pointSize
         let metaSize = views.categoryLabel.font.pointSize
@@ -52,6 +52,22 @@ final class DetailTypographyLayoutTests: XCTestCase {
         for label in views.allLabels {
             XCTAssertTrue(label.adjustsFontForContentSizeCategory)
         }
+        for textView in views.proseTextViews {
+            XCTAssertFalse(textView.isEditable)
+            XCTAssertFalse(textView.isScrollEnabled)
+            XCTAssertTrue(textView.isSelectable)
+            XCTAssertTrue(textView.adjustsFontForContentSizeCategory)
+            XCTAssertEqual(textView.textContainerInset, .zero)
+            XCTAssertEqual(textView.textContainer.lineFragmentPadding, 0)
+            XCTAssertEqual(textView.linkTextAttributes[.foregroundColor] as? UIColor, AppTheme.Palette.accent)
+            XCTAssertEqual(textView.linkTextAttributes[.underlineStyle] as? Int, NSUnderlineStyle.single.rawValue)
+        }
+
+        // Verify tappable link attribute in rendered description
+        let linkLoc = (descriptionAttrs.string as NSString).range(of: "가이드").location
+        XCTAssertNotEqual(linkLoc, NSNotFound)
+        let linkURL = try XCTUnwrap(descriptionAttrs.attribute(.link, at: linkLoc, effectiveRange: nil) as? URL)
+        XCTAssertEqual(linkURL.absoluteString, "https://studyclub.example.com")
 
         // Prose line spacing & Hangul word priority
         let descriptionStyle = try XCTUnwrap(
@@ -60,7 +76,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         XCTAssertGreaterThan(descriptionStyle.lineSpacing, 0)
         XCTAssertEqual(descriptionStyle.lineBreakStrategy, .hangulWordPriority)
 
-        let curriculumAttrs = try XCTUnwrap(views.curriculumLabel.attributedText)
+        let curriculumAttrs = try XCTUnwrap(views.curriculumTextView.attributedText)
         let curriculumStyle = try XCTUnwrap(
             curriculumAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         )
@@ -85,19 +101,19 @@ final class DetailTypographyLayoutTests: XCTestCase {
         XCTAssertEqual(views.titleLabel.frame.minY - views.categoryLabel.frame.maxY, AppTheme.Spacing.small, accuracy: 0.5)
         XCTAssertEqual(views.metadataLabel.frame.minY - views.titleLabel.frame.maxY, AppTheme.Spacing.small, accuracy: 0.5)
         XCTAssertEqual(views.scheduleLabel.frame.minY - views.metadataLabel.frame.maxY, AppTheme.Spacing.xSmall, accuracy: 0.5)
-        XCTAssertEqual(views.descriptionLabel.frame.minY - views.scheduleLabel.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
-        XCTAssertEqual(views.divider.frame.minY - views.descriptionLabel.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
+        XCTAssertEqual(views.descriptionTextView.frame.minY - views.scheduleLabel.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
+        XCTAssertEqual(views.divider.frame.minY - views.descriptionTextView.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
         XCTAssertEqual(views.curriculumTitleLabel.frame.minY - views.divider.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
-        XCTAssertEqual(views.curriculumLabel.frame.minY - views.curriculumTitleLabel.frame.maxY, AppTheme.Spacing.small, accuracy: 0.5)
+        XCTAssertEqual(views.curriculumTextView.frame.minY - views.curriculumTitleLabel.frame.maxY, AppTheme.Spacing.small, accuracy: 0.5)
 
         _ = viewController
     }
 
-    func testLiveDynamicTypeChangeRegeneratesProseAndExpandsScrollContentWithoutClipping() throws {
+    func testLiveDynamicTypeChangeRegeneratesMarkdownAndExpandsScrollContentWithoutClipping() throws {
         let detail = makeStudyDetail(
             title: "긴 한국어 스터디 제목이 접근성 큰 글씨에서도 잘리지 않고 자연스럽게 여러 줄로 감기는지 검증합니다",
-            description: "Dynamic Type 크기가 실행 중에 커질 때 attributedProse가 새로운 traitCollection 기준으로 본문 폰트와 줄간격을 다시 계산해야 합니다. 어절 단위 줄바꿈과 스크롤 높이 확장을 함께 확인합니다.",
-            curriculum: "1주차: 기본 폰트 스케일과 줄간격 점검\n2주차: 접근성 특대 글씨에서의 레이아웃 확장 검증\n3주차: 클리핑 없이 전체 스크롤 확인"
+            description: "Dynamic Type 크기가 실행 중에 커질 때 **MarkdownRenderer**가 새로운 traitCollection 기준으로 본문 폰트와 줄간격을 다시 계산해야 합니다.\n\n- 어절 단위 줄바꿈과 스크롤 높이 확장을 함께 확인합니다.",
+            curriculum: "1. 기본 폰트 스케일과 줄간격 점검\n2. 접근성 특대 글씨에서의 레이아웃 확장 검증\n3. 클리핑 없이 전체 스크롤 확인"
         )
         let (viewController, window, views) = try renderDetail(detail, category: .large)
         defer {
@@ -105,12 +121,12 @@ final class DetailTypographyLayoutTests: XCTestCase {
             window.rootViewController = nil
         }
 
-        let initialDescriptionAttrs = try XCTUnwrap(views.descriptionLabel.attributedText)
+        let initialDescriptionAttrs = try XCTUnwrap(views.descriptionTextView.attributedText)
         let initialDescriptionFont = try XCTUnwrap(initialDescriptionAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let initialDescriptionStyle = try XCTUnwrap(
             initialDescriptionAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         )
-        let initialCurriculumAttrs = try XCTUnwrap(views.curriculumLabel.attributedText)
+        let initialCurriculumAttrs = try XCTUnwrap(views.curriculumTextView.attributedText)
         let initialCurriculumFont = try XCTUnwrap(initialCurriculumAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let initialCurriculumStyle = try XCTUnwrap(
             initialCurriculumAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
@@ -127,7 +143,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         let axLargeTraits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraLarge)
         let expectedBodySize = AppTheme.Typography.font(.body, compatibleWith: axLargeTraits).pointSize
 
-        let updatedDescriptionAttrs = try XCTUnwrap(views.descriptionLabel.attributedText)
+        let updatedDescriptionAttrs = try XCTUnwrap(views.descriptionTextView.attributedText)
         let updatedDescriptionFont = try XCTUnwrap(updatedDescriptionAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let updatedDescriptionStyle = try XCTUnwrap(
             updatedDescriptionAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
@@ -136,7 +152,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         XCTAssertEqual(updatedDescriptionFont.pointSize, expectedBodySize, accuracy: 0.1)
         XCTAssertGreaterThan(updatedDescriptionStyle.lineSpacing, initialDescriptionStyle.lineSpacing)
 
-        let updatedCurriculumAttrs = try XCTUnwrap(views.curriculumLabel.attributedText)
+        let updatedCurriculumAttrs = try XCTUnwrap(views.curriculumTextView.attributedText)
         let updatedCurriculumFont = try XCTUnwrap(updatedCurriculumAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let updatedCurriculumStyle = try XCTUnwrap(
             updatedCurriculumAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
@@ -148,12 +164,12 @@ final class DetailTypographyLayoutTests: XCTestCase {
         XCTAssertGreaterThan(views.titleLabel.font.pointSize, initialTitlePointSize)
         XCTAssertGreaterThan(views.scrollView.contentSize.height, initialContentHeight)
 
-        // Verify labels expanded cleanly without vertical clipping
-        for label in [views.titleLabel, views.descriptionLabel, views.curriculumLabel] {
-            let neededHeight = label.sizeThatFits(
-                CGSize(width: label.bounds.width, height: .greatestFiniteMagnitude)
+        // Verify label and prose text views expanded cleanly without vertical clipping
+        for view in [views.titleLabel, views.descriptionTextView, views.curriculumTextView] as [UIView] {
+            let neededHeight = view.sizeThatFits(
+                CGSize(width: view.bounds.width, height: .greatestFiniteMagnitude)
             ).height
-            XCTAssertGreaterThanOrEqual(label.bounds.height + 1.0, neededHeight)
+            XCTAssertGreaterThanOrEqual(view.bounds.height + 1.0, neededHeight)
         }
         XCTAssertLessThanOrEqual(views.stackView.frame.maxY, views.contentView.bounds.height + 0.5)
     }
@@ -179,18 +195,18 @@ final class DetailTypographyLayoutTests: XCTestCase {
         }
 
         XCTAssertTrue(views1.scheduleLabel.isHidden)
-        XCTAssertFalse(views1.descriptionLabel.isHidden)
+        XCTAssertFalse(views1.descriptionTextView.isHidden)
         XCTAssertTrue(views1.divider.isHidden)
         XCTAssertTrue(views1.curriculumTitleLabel.isHidden)
-        XCTAssertTrue(views1.curriculumLabel.isHidden)
-        XCTAssertNil(views1.curriculumLabel.attributedText)
+        XCTAssertTrue(views1.curriculumTextView.isHidden)
+        XCTAssertTrue(views1.curriculumTextView.attributedText.string.isEmpty)
         XCTAssertEqual(
-            views1.descriptionLabel.frame.minY - views1.metadataLabel.frame.maxY,
+            views1.descriptionTextView.frame.minY - views1.metadataLabel.frame.maxY,
             AppTheme.Spacing.regular,
             accuracy: 0.5
         )
         XCTAssertEqual(
-            views1.contentView.bounds.height - (views1.stackView.frame.minY + views1.descriptionLabel.frame.maxY),
+            views1.contentView.bounds.height - (views1.stackView.frame.minY + views1.descriptionTextView.frame.maxY),
             AppTheme.Spacing.xLarge,
             accuracy: 0.5
         )
@@ -211,11 +227,11 @@ final class DetailTypographyLayoutTests: XCTestCase {
         }
 
         XCTAssertTrue(views2.scheduleLabel.isHidden)
-        XCTAssertTrue(views2.descriptionLabel.isHidden)
-        XCTAssertNil(views2.descriptionLabel.attributedText)
+        XCTAssertTrue(views2.descriptionTextView.isHidden)
+        XCTAssertTrue(views2.descriptionTextView.attributedText.string.isEmpty)
         XCTAssertFalse(views2.divider.isHidden)
         XCTAssertFalse(views2.curriculumTitleLabel.isHidden)
-        XCTAssertFalse(views2.curriculumLabel.isHidden)
+        XCTAssertFalse(views2.curriculumTextView.isHidden)
         XCTAssertEqual(
             views2.divider.frame.minY - views2.metadataLabel.frame.maxY,
             AppTheme.Spacing.regular,
@@ -227,7 +243,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
             accuracy: 0.5
         )
         XCTAssertEqual(
-            views2.curriculumLabel.frame.minY - views2.curriculumTitleLabel.frame.maxY,
+            views2.curriculumTextView.frame.minY - views2.curriculumTitleLabel.frame.maxY,
             AppTheme.Spacing.small,
             accuracy: 0.5
         )
@@ -246,7 +262,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         }
 
         XCTAssertFalse(views3.scheduleLabel.isHidden)
-        XCTAssertTrue(views3.descriptionLabel.isHidden)
+        XCTAssertTrue(views3.descriptionTextView.isHidden)
         XCTAssertFalse(views3.divider.isHidden)
         XCTAssertEqual(
             views3.scheduleLabel.frame.minY - views3.metadataLabel.frame.maxY,
@@ -259,12 +275,29 @@ final class DetailTypographyLayoutTests: XCTestCase {
             accuracy: 0.5
         )
         _ = vc3
+
+        // Case 4: Empty fenced code block in curriculum renders empty and hides curriculum + divider
+        let emptyCodeCurriculum = makeStudyDetail(
+            title: "빈 코드 블록 커리큘럼",
+            description: "설명",
+            curriculum: "```\n   \n```"
+        )
+        let (vc4, window4, views4) = try renderDetail(emptyCodeCurriculum, category: .large)
+        defer {
+            window4.isHidden = true
+            window4.rootViewController = nil
+        }
+        XCTAssertTrue(views4.divider.isHidden)
+        XCTAssertTrue(views4.curriculumTitleLabel.isHidden)
+        XCTAssertTrue(views4.curriculumTextView.isHidden)
+        XCTAssertTrue(views4.curriculumTextView.attributedText.string.isEmpty)
+        _ = vc4
     }
 
     func testDesignSystemOFFPreservesLegacyMarginsBadgeAndSystemPaletteWithUnifiedTypography() throws {
         let detail = makeStudyDetail(
             title: "디자인 시스템 OFF 레거시 여백·배지·팔레트 보존 검증",
-            description: "OFF 모드에서도 한국어 본문 타이포와 줄간격은 동일하게 적용됩니다.",
+            description: "OFF 모드에서도 한국어 본문 타이포와 [링크](https://studyclub.example.com)는 동일하게 적용됩니다.",
             curriculum: "1주차: 레거시 여백 검증\n2주차: 시스템 팔레트 확인"
         )
         let (viewController, window, views) = try renderDetail(
@@ -281,7 +314,7 @@ final class DetailTypographyLayoutTests: XCTestCase {
         let largeTraits = UITraitCollection(preferredContentSizeCategory: .large)
 
         // Unified Korean AppTheme.Typography applies even when study.design-system is OFF
-        let descriptionAttrs = try XCTUnwrap(views.descriptionLabel.attributedText)
+        let descriptionAttrs = try XCTUnwrap(views.descriptionTextView.attributedText)
         let descriptionFont = try XCTUnwrap(descriptionAttrs.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
         let descriptionStyle = try XCTUnwrap(
             descriptionAttrs.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
@@ -298,6 +331,10 @@ final class DetailTypographyLayoutTests: XCTestCase {
         XCTAssertEqual(descriptionStyle.lineBreakStrategy, .hangulWordPriority)
         for label in views.allLabels {
             XCTAssertTrue(label.adjustsFontForContentSizeCategory)
+        }
+        for textView in views.proseTextViews {
+            XCTAssertTrue(textView.adjustsFontForContentSizeCategory)
+            XCTAssertEqual(textView.linkTextAttributes[.foregroundColor] as? UIColor, fallback.accent)
         }
 
         // Legacy InsetLabel badge & system palette
@@ -324,10 +361,10 @@ final class DetailTypographyLayoutTests: XCTestCase {
             AppTheme.Spacing.xxLarge,
             accuracy: 0.5
         )
-        XCTAssertEqual(views.divider.frame.minY - views.descriptionLabel.frame.maxY, AppTheme.Spacing.xLarge, accuracy: 0.5)
+        XCTAssertEqual(views.divider.frame.minY - views.descriptionTextView.frame.maxY, AppTheme.Spacing.xLarge, accuracy: 0.5)
         XCTAssertEqual(views.curriculumTitleLabel.frame.minY - views.divider.frame.maxY, AppTheme.Spacing.xLarge, accuracy: 0.5)
         XCTAssertEqual(views.scheduleLabel.frame.minY - views.metadataLabel.frame.maxY, AppTheme.Spacing.small, accuracy: 0.5)
-        XCTAssertEqual(views.curriculumLabel.frame.minY - views.curriculumTitleLabel.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
+        XCTAssertEqual(views.curriculumTextView.frame.minY - views.curriculumTitleLabel.frame.maxY, AppTheme.Spacing.regular, accuracy: 0.5)
 
         // Legacy OFF keeps divider visible even when curriculum is empty
         let withoutCurriculum = makeStudyDetail(
@@ -357,10 +394,10 @@ final class DetailTypographyLayoutTests: XCTestCase {
         let titleLabel: UILabel
         let metadataLabel: UILabel
         let scheduleLabel: UILabel
-        let descriptionLabel: UILabel
+        let descriptionTextView: UITextView
         let divider: UIView
         let curriculumTitleLabel: UILabel
-        let curriculumLabel: UILabel
+        let curriculumTextView: UITextView
 
         var allLabels: [UILabel] {
             [
@@ -368,10 +405,12 @@ final class DetailTypographyLayoutTests: XCTestCase {
                 titleLabel,
                 metadataLabel,
                 scheduleLabel,
-                descriptionLabel,
-                curriculumTitleLabel,
-                curriculumLabel
+                curriculumTitleLabel
             ]
+        }
+
+        var proseTextViews: [UITextView] {
+            [descriptionTextView, curriculumTextView]
         }
     }
 
@@ -443,10 +482,10 @@ final class DetailTypographyLayoutTests: XCTestCase {
             titleLabel: try XCTUnwrap(arranged[1] as? UILabel),
             metadataLabel: try XCTUnwrap(arranged[2] as? UILabel),
             scheduleLabel: try XCTUnwrap(arranged[3] as? UILabel),
-            descriptionLabel: try XCTUnwrap(arranged[4] as? UILabel),
+            descriptionTextView: try XCTUnwrap(arranged[4] as? UITextView),
             divider: arranged[5],
             curriculumTitleLabel: try XCTUnwrap(arranged[6] as? UILabel),
-            curriculumLabel: try XCTUnwrap(arranged[7] as? UILabel)
+            curriculumTextView: try XCTUnwrap(arranged[7] as? UITextView)
         )
     }
 

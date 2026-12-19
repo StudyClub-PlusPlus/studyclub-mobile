@@ -186,6 +186,25 @@ final class StudySearchViewModelTests: XCTestCase {
         XCTAssertTrue(vm.items.isEmpty)
     }
 
+    func testSearchPhaseFilterExcludesUpcomingWhileUpcomingCardsDisplayStartPlanned() throws {
+        let options = SearchResultsViewController.phaseFilterOptions
+        XCTAssertEqual(options.map(\.0), [nil, .recruiting, .ongoing, .closed])
+        XCTAssertFalse(options.contains { $0.0 == .upcoming })
+
+        let controller = SearchResultsViewController(
+            viewModel: StudySearchViewModel(repository: ControlledSearchRepository(), isSearchEnabled: true)
+        )
+        controller.loadViewIfNeeded()
+        let buttons = controller.view.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? UIButton }
+        let phaseButton = try XCTUnwrap(buttons.first { $0.configuration?.title?.hasPrefix("상태 ·") == true })
+        let menuTitles = phaseButton.menu?.children.map(\.title) ?? []
+        XCTAssertEqual(menuTitles, ["전체", "모집 중", "진행 중", "종료"])
+        XCTAssertFalse(menuTitles.contains("시작 예정"))
+
+        let upcomingStudy = study("upcoming-1", title: "곧 시작", phase: .upcoming)
+        XCTAssertEqual(StudyCardCellViewModel(study: upcomingStudy).statusText, "시작 예정")
+    }
+
     private func request(_ index: Int, _ repository: ControlledSearchRepository) async {
         let expectation = await repository.expectRequest(index)
         await fulfillment(of: [expectation], timeout: 2)
